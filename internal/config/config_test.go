@@ -275,3 +275,30 @@ func TestFromDetectedRoundTrip(t *testing.T) {
 		t.Errorf("Load: %v", err)
 	}
 }
+
+// TestREADMEConfigExample keeps the README's config example valid.
+func TestREADMEConfigExample(t *testing.T) {
+	data, err := os.ReadFile("../../README.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, after, ok := strings.Cut(string(data), "## Config")
+	if !ok {
+		t.Fatal("README has no Config section")
+	}
+	_, block, ok := strings.Cut(after, "```yaml\n")
+	if !ok {
+		t.Fatal("README Config section has no yaml block")
+	}
+	block, _, _ = strings.Cut(block, "```")
+	c, err := Parse([]byte(block))
+	if err != nil {
+		t.Fatalf("README config example is invalid: %v", err)
+	}
+	if _, err := c.HierarchyOptions(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.LayoutOverrides(); err != nil {
+		t.Fatal(err)
+	}
+}

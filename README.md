@@ -1,0 +1,202 @@
+# guv2parquet
+
+Go CLI that turns a hierarchical **GuV (P&L) Excel sheet** — one column per company or profit center, rows = SAP report positions up to 4 levels, calculated totals, manual corrections — into one **flat, hierarchy-aware Parquet file** for Dremio.
+
+Every position × value column becomes one row with its full path (`lvl1`..`lvl4`) and SQL `GROUPING()` flags, so Dremio can filter details, subtotals and calculated totals without knowing the sheet. The definitions of calculated totals (EBITDA = …) travel in the same file. Specification: [`design/PLAN.md`](design/PLAN.md).
+
+## Build
+
+Go ≥ 1.24, no CGO.
+
+```bash
+make build            # → bin/guv2parquet  (CGO_ENABLED=0, static)
+make test             # go test ./...
+make lint             # gofmt + go vet (golangci-lint: make lint GOLANGCI=1)
+```
+
+## Quick start
+
+```bash
+guv2parquet inspect  --in GuV.xlsx                      # what was detected?
+guv2parquet convert  --in GuV.xlsx --out out/guv.parquet --period 2026-10-31 --scenario ACT
+guv2parquet validate --in GuV.xlsx --report out/report.csv --strict
+```
+
+On the reference file `testdata/GuV_Beispiel.xlsx`:
+
+```
+$ guv2parquet convert --in testdata/GuV_Beispiel.xlsx --out out/guv.parquet --period 2026-10-31 --report out/report.csv
+level=WARN msg="allocations should net to 0 in the group, but Gesamt = -920000.0000" check=net_zero cell=H23 position="10. Konzernumlagen (CO)" entity=Gesamt expected=0.0000 actual=-920000.0000
+wrote out/guv.parquet: 176 records (162 value, 14 calc_component, 0 thereof) from GuV_Beispiel.xlsx, sheet GuV
+manual corrections: none detected
+validation: 0 errors, 1 warnings (rollup 0, column_total 0, calc_total 0)
+wrote out/report.csv (validation report, 1 findings)
+```
+
+## Commands
+
+| Command | Flags | What it does |
+|---|---|---|
+| `convert` | `--in` (req.), `--out` (req.), `--config`, `--sheet`, `--period YYYY-MM-DD`, `--scenario` (default `ACT`), `--csv`, `--report`, `--strict` | Full pipeline; writes Parquet (Snappy, written atomically), optionally the records as CSV and the validation report |
+| `inspect` | `--in` (req.), `--config`, `--sheet`, `--rows N` (default 20, 0 = all), `--write-config` | Prints layout, value columns, first data rows, hierarchy, the decision for every unnumbered row, calc-total definitions and warnings; `--write-config` freezes the detection as YAML |
+| `validate` | `--in` (req.), `--config`, `--sheet`, `--report`, `--strict` | Same pipeline and checks, writes nothing but the report |
+
+Exit code is 0 unless something fails. **Inconsistent sheets still convert**: all findings are logged on stderr (one structured line each) and summarised; with `--strict`, *errors* (not warnings) give exit code 1 and `convert` writes no output file (the `--report` is still written).
+
+## What gets detected
+
+Without a config everything is auto-detected (`inspect` shows it):
+
+- **Layout** — header row, code and text column (one cell `2.1 Text` or two columns), data rows, value columns. Header `BU 1 Industrie (PC 1000)` → `entity_code = PC 1000`, `entity_name = BU 1 Industrie`. Column types: `Eliminierung`/`Konsolidierung` → `elimination`, `Gesamt`/`Konzern`/`Total` → `consolidated`, `Summe` → `sum`, else `entity`.
+- **Codes** — `1.` → `1`, `2.1.3`, Roman numerals and letters (`IV.`, `A.II`, `2.1.a`); a gap (`2.1.3` without `2.1`) creates a virtual parent with a warning; duplicates are errors. Other formats: `hierarchy.code_regex`.
+- **Aggregates vs. calculated totals** by their formulas in the entity columns (never the `Gesamt` column): `=C3+C4` sums its own children → `aggregate`; `=C8+C9+C12+C15` combines other level-1 rows → `calc_total`, whose signed components become `calc_component` rows. Without formulas (pasted values) the definition is found by **value search** across all entity columns (running total or ±combination of sections; ambiguous → warning).
+- **Unnumbered rows** — configured calc totals (`Rohergebnis`, `EBITDA`, …), the grand total (`Jahresergebnis`), **totals at the end of a section** (`Summe 2.1`, `Total Materialaufwand`, `** Materialaufwand`, a `SUM()` over the section, or position + value check; the footer's values become the section's values), and **"davon" rows** (`davon …`, `nachrichtlich …` → `record_type = thereof`, never part of a rollup).
+- **Values** are read from Excel's cached values and stored as exact `DECIMAL(38,4)` (the cached text is parsed without a float detour and rounded half away from zero, like Excel `ROUND`). Numbers stored as text (`1.234,56`, `(1.234)`, `1.234-`) are parsed, `-` → NULL, `#REF!` etc. → NULL + `value_raw` + error.
+- **Manual corrections** (`is_manual`) — a constant among formulas in the same row (entity columns), a yellow/orange fill, or a cell comment.
+
+## Output: one flat Parquet file
+
+One row per *(position × value column)* (`record_type = value`), one per "davon" row × column (`thereof`) and one per component of every calculated total (`calc_component`). Columns (see PLAN §2.2 for all 43):
+
+| Column | Meaning |
+|---|---|
+| `lvl1`..`lvl4`, `lvl1_code`..`lvl4_code` | path of the position: full label (`2.1 Roh-, Hilfs- …`) and stable code (`2.1`); deeper levels NULL |
+| `position_code`, `position_name`, `depth`, `node_type`, `is_leaf` | the position itself; `node_type` = `leaf` / `aggregate` / `calc_total` / `grand_total` / `thereof` |
+| `grouping_lvl1`..`grouping_lvl4`, `grouping_id` | SQL `GROUPING` semantics: `1` = level rolled up in this row; `grouping_id` = bitmask: `0` detail (also ragged leaves), `1`/`3`/`7` subtotal at level 3/2/1 (calc totals: `7`), `15` grand total |
+| `sort_order`, `total_position` | Excel row of the caption; `header`/`footer` = where an aggregate's values come from |
+| `record_type`, `calc_formula`, `calc_source`, `comp_*` | `value` / `calc_component` / `thereof`; readable definition `[EBITDA] - [6]`, source `formula` / `value_search` / `config`, components (`comp_seq`, `comp_type` `section`/`calc_total`, `comp_code`, `comp_sign` ±1) |
+| `entity_code`, `entity_name`, `column_type` | value column (NULL on `calc_component` rows) |
+| `value`, `value_raw` | `DECIMAL(38,4)` as displayed (see `unit_factor`), NULL for empty cells; original text when not cleanly numeric |
+| `unit_factor`, `currency`, `period`, `scenario` | metadata (`period` is a DATE) |
+| `is_formula`, `formula`, `is_manual`, `source_file`, `source_sheet`, `source_cell`, `load_ts` | audit trail — every number is traceable to its cell; `load_ts` is TIMESTAMP(MILLIS, UTC) |
+
+Flat schema, Snappy, one row group, no unsigned ints, no nanosecond timestamps — Dremio-friendly. `--csv` writes the same columns as CSV.
+
+## Dremio
+
+Put the files in a Dremio source (S3/MinIO/ADLS/NAS), one folder per scenario/period (or Hive-style `period=2026-10/scenario=ACT/`), promote the folder as dataset `guv`, then create views so BI users only see fact rows:
+
+```sql
+CREATE VIEW guv_values           AS SELECT * FROM guv WHERE record_type = 'value';
+CREATE VIEW guv_thereof          AS SELECT * FROM guv WHERE record_type = 'thereof';
+CREATE VIEW guv_calc_definitions AS
+  SELECT lvl1 AS calc_total, comp_seq, comp_type, comp_code, comp_sign, calc_source
+  FROM guv WHERE record_type = 'calc_component';
+```
+
+Queries (all verified on the reference output):
+
+```sql
+-- Level-1 aggregates and calc totals per entity
+SELECT lvl1, entity_code, value
+FROM guv_values
+WHERE grouping_lvl1 = 0 AND grouping_lvl2 = 1      -- or: grouping_id = 7
+ORDER BY sort_order;
+
+-- Level-2 subtotals only
+SELECT lvl1, lvl2, entity_code, value FROM guv_values WHERE grouping_id = 3;
+
+-- Details only (for own rollups) — includes ragged leaves at level 1/2/3.
+-- Summed per entity they give the net result (reference file, Gesamt: 1,396,500).
+SELECT * FROM guv_values WHERE grouping_id = 0;
+
+-- Share of each level-2 position in its level-1 parent (%)
+SELECT c.lvl1, c.lvl2, c.entity_code, (c.value / p.value) * 100 AS pct_of_parent
+FROM guv_values c
+JOIN guv_values p
+  ON p.entity_code = c.entity_code AND p.lvl1 = c.lvl1 AND p.grouping_id = 7
+WHERE c.lvl2 IS NOT NULL AND c.grouping_lvl2 = 0 AND c.lvl3 IS NULL;
+
+-- Which sections / totals feed each calculated total
+SELECT * FROM guv_calc_definitions ORDER BY calc_total, comp_seq;
+
+-- Recompute calculated totals from their definition and compare with the sheet
+SELECT t.entity_code, t.lvl1 AS calc_total, t.value AS sheet_value,
+       SUM(d.comp_sign * g.value) AS recomputed
+FROM guv_values t
+JOIN guv_calc_definitions d ON d.calc_total = t.lvl1
+JOIN guv_values g
+  ON g.entity_code = t.entity_code
+ AND g.lvl2 IS NULL                                     -- level-1 row (section or calc total)
+ AND (   (d.comp_type = 'section'    AND g.lvl1_code = d.comp_code)
+      OR (d.comp_type = 'calc_total' AND g.lvl1      = d.comp_code))
+WHERE t.node_type = 'calc_total'
+GROUP BY t.entity_code, t.lvl1, t.value;
+
+-- "davon" rows (never part of the sums above)
+SELECT lvl1, lvl2, lvl3, entity_code, value FROM guv_thereof;
+
+-- All manual corrections
+SELECT source_cell, position_code, position_name, entity_code, value
+FROM guv_values WHERE is_manual;
+```
+
+## Validation
+
+Run by `convert` and `validate` (PLAN §6). The report CSV has the columns `severity, check, cell, position, entity, expected, actual, message`, errors first.
+
+| Severity | Checks |
+|---|---|
+| error | unique keys, consistent grouping flags, row counts, `calc_component` references and cycles, calc totals inside the hierarchy, Excel error values, empty/duplicate entity headers, values beyond DECIMAL(38,4) |
+| warning | **rollup** (aggregate ≈ Σ children), **column totals** (`Gesamt`/`Konzern` ≈ Σ entity + elimination columns, `Summe` ≈ Σ entity columns), **calc totals** (sheet ≈ recomputed definition), **net zero** (allocations like `Konzernumlagen` ≈ 0 in the group), hierarchy findings (parent gaps, footers, ambiguous definitions), text in value cells, formulas without cached values |
+
+Tolerance is 0.5 in the displayed unit. The rollup and sum checks are how manual corrections that break the totals become visible.
+
+## Config (optional)
+
+Auto-detection needs no config. A YAML config overrides only what it sets; unknown keys are errors.
+
+```bash
+guv2parquet inspect --in GuV.xlsx --write-config configs/guv.yaml   # freeze what was detected
+guv2parquet convert --in GuV_2026-11.xlsx --config configs/guv.yaml --out out/guv_2026-11.parquet
+```
+
+A written config is a **contract**: it pins rows, label and value columns, the header and type of every value column (`columns.expect`) and the calc-total definitions — a new export whose headers changed fails instead of being read differently. Main keys (full list: PLAN §4.1):
+
+```yaml
+sheet: GuV                      # or sheet_index: 0   (--sheet wins)
+header: {entity_code_row: 1, entity_name_row: 2}
+data:
+  first_row: 2
+  last_row: auto                # or a row number
+  label: {mode: split, code_col: A, text_col: B}
+  value_cols: "C:H"
+  skip_hidden: false            # true: hidden rows/columns are left out
+columns:
+  skip: ["Kommentar"]
+  types: {"^Elim": elimination, "^Konzern|^Gesamt": consolidated}
+  expect: [{col: H, header: Gesamt, type: consolidated}]
+hierarchy:
+  code_regex: '^(K\d+)(?:-(\d+))?\s+(.+)$'   # custom codes: groups = segments, last = text
+  calc_totals: [Rohergebnis, EBITDA, EBIT, EBT, Jahresüberschuss]
+  grand_total: Jahresergebnis
+  unnumbered: calc_total        # calc_total | skip | error
+  skip_rows_regex: '^(davon|nachrichtlich)'
+  section_totals: {position: auto, style_only: warn, header_with_values: keep_header}
+  calc_total_definitions:       # decisive (calc_source = config)
+    Rohergebnis: ["+1", "+2", "-3"]
+    EBITDA: ["+Rohergebnis", "-4", "-5"]
+meta: {unit_factor: 1000, currency: EUR, period: 2026-10-31, scenario: ACT}   # --period/--scenario win
+values: {dash_as_zero: false, locale: de}
+manual_detection: {fill_colors: ["FFFF00", "FFC000"], hardcoded_in_formula_rows: true, comments: true}
+validation: {tolerance: "0.5", net_zero_regex: '(?i)umlage|allocation'}
+```
+
+## Development
+
+```
+cmd/guv2parquet/      CLI (cobra): convert, inspect, validate
+internal/excel/       workbook loader: cached values, formulas, styles, comments, merges, hidden rows/cols
+internal/layout/      header / label / value-column detection, config overrides
+internal/hierarchy/   codes, tree, formula analysis, footers, calc-total definitions, value search
+internal/flatten/     tree × value columns → records, cell values, manual detection
+internal/model/       Record (Parquet schema), exact DECIMAL(38,4)
+internal/validate/    checks of PLAN §6, report CSV
+internal/writer/      Parquet and CSV writers (atomic files)
+internal/config/      YAML config
+testdata/             reference workbook + golden files
+```
+
+- Tests are table-driven next to the code; workbooks for edge cases are generated in Go with excelize — no real customer data is committed (`testdata/private/` is gitignored for local smoke tests).
+- Golden files (`testdata/golden/GuV_Beispiel.csv`, `cmd/guv2parquet/testdata/*.golden`): refresh with `UPDATE_GOLDEN=1 go test ./...`.
+- An independent reader is handy for checks: `duckdb -c "select * from 'out/guv.parquet' limit 5"`.

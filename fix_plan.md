@@ -42,8 +42,18 @@ Ordered task list for the Ralph loop. One item per iteration. `[ ]` open, `[x]` 
 - [x] Optional YAML config (PLAN §4.1): load, override auto-detection; `inspect --write-config`; wire `--config` into inspect/convert/validate
 - [x] `hierarchy.code_regex` (PLAN §4.1, §9.1): custom code pattern — groups = code segments, last group = text; replaces the built-in code parser when set
 - [x] `data.skip_hidden` (PLAN §4.4): hidden rows / columns are skipped (default: included)
-- [ ] README with usage + Dremio views/queries from PLAN §8 (incl. `guv_thereof`)
+- [x] README with usage + Dremio views/queries from PLAN §8 (incl. `guv_thereof`) — queries verified with DuckDB; README config example parsed by a test
+
+## Spec gaps found while writing the README (PLAN items no task covered yet)
+- [ ] `configs/example-layout.yaml` (PLAN §3, M0): commented example config, parsed by a test
+- [ ] CI (PLAN M0): GitHub Actions workflow running `go build`, `go vet`, `go test` (+ golangci-lint with a Go-1.26-capable version)
+- [ ] `data.last_row` marker text (PLAN §4.1 "stop at marker text"): e.g. `last_row_marker: '^Quelle'` ends the data area
+- [ ] Depth from indent / leading spaces for sheets without numbering (PLAN §4.2 fallback, `label.depth_from: code | indent | spaces`)
+- [ ] Footer options (PLAN §4.3 steps 3, 6): `sort_order` at the footer row (configurable), and Σ children for captions without values and without footer (behind an option)
+- [ ] Per-node `sign` override in the config (PLAN §6 "sign conventions", §9.5): expenses shown positive but subtracted
+- [ ] Batch (PLAN §7): `--in` glob, one Parquet per file, or `--merge` into one file
 
 ## Open questions
+- Release (PLAN M7: goreleaser binaries, tag `v0.1.0`): publishing a tag/release is your call — should I set up goreleaser and tag, or leave releases to you?
 - JSON Schema for the config (PLAN §4.1 mentions `github.com/invopop/jsonschema`, M7): adding that library needs your OK — or skip it?
 Decided 2026-11-28 (see PLAN §9): value DECIMAL(38,4) · "davon" rows kept as `record_type = thereof` · Roman/letter codes supported · one sheet per run.
