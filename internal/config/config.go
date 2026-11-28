@@ -98,6 +98,8 @@ type SectionTotals struct {
 	UseStyle         *bool   `yaml:"use_style,omitempty"`
 	StyleOnly        string  `yaml:"style_only,omitempty"`         // accept | warn | ignore
 	HeaderWithValues string  `yaml:"header_with_values,omitempty"` // keep_header | keep_footer | error
+	SortOrder        string  `yaml:"sort_order,omitempty"`         // caption | footer
+	MissingValues    string  `yaml:"missing_values,omitempty"`     // null | sum_children
 }
 
 // Meta: metadata columns.
@@ -344,6 +346,8 @@ func (c *Config) Validate() error {
 	oneOf("hierarchy.section_totals.position", st.Position, "auto", "header", "footer")
 	oneOf("hierarchy.section_totals.style_only", st.StyleOnly, "accept", "warn", "ignore")
 	oneOf("hierarchy.section_totals.header_with_values", st.HeaderWithValues, "keep_header", "keep_footer", "error")
+	oneOf("hierarchy.section_totals.sort_order", st.SortOrder, "caption", "footer")
+	oneOf("hierarchy.section_totals.missing_values", st.MissingValues, "null", "sum_children")
 	re("hierarchy.section_totals.footer_regex", st.FooterRegex)
 	for _, d := range c.Hierarchy.CalcTotalDefinitions {
 		if len(d.Components) == 0 {
@@ -552,6 +556,12 @@ func (c *Config) HierarchyOptions() (hierarchy.Options, error) {
 	}
 	if st.HeaderWithValues != "" {
 		o.Footer.HeaderWithValues = st.HeaderWithValues
+	}
+	if st.SortOrder != "" {
+		o.Footer.SortOrder = st.SortOrder
+	}
+	if st.MissingValues != "" {
+		o.Footer.MissingValues = st.MissingValues
 	}
 	for _, d := range h.CalcTotalDefinitions {
 		def := hierarchy.ConfigDefinition{Name: d.Name}

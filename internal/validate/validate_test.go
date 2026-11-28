@@ -291,3 +291,27 @@ func TestValidateSumColumn(t *testing.T) {
 		t.Errorf("findings = %v\nwant [%s]", got, want)
 	}
 }
+
+func TestValidateComputedAggregates(t *testing.T) {
+	sh, err := excel.Load(workbook(t, [][]any{
+		{"Nr", "Text", "C100 Alpha", "Gesamt"},
+		{"2", "Material"},
+		{"2.1", "Roh", -10, -10},
+		{"2.2", "Fremd", -5, -5},
+	}), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, _ := layout.Detect(sh)
+	opts := hierarchy.DefaultOptions()
+	opts.Footer.MissingValues = "sum_children"
+	tree, err := hierarchy.Build(sh, l, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := flatten.Flatten(sh, l, tree, flatten.Meta{Scenario: "ACT", Values: flatten.DefaultValueOptions()})
+	rep := Validate(Input{Layout: l, Tree: tree, Records: res.Records, Issues: res.Issues}, DefaultOptions())
+	if len(rep.Findings) != 0 {
+		t.Errorf("computed aggregates must validate cleanly: %v", findings(rep))
+	}
+}

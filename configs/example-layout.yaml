@@ -57,6 +57,8 @@ hierarchy:
     use_style: true           # bold / top border / double underline as supporting signal
     style_only: warn          # footer on position/style only: accept | warn | ignore
     header_with_values: keep_header   # caption AND footer have values: keep_header | keep_footer | error
+    sort_order: caption       # sort_order of a section with footer: caption | footer (total below its children)
+    missing_values: "null"    # caption without values and footer: null (+ warning) | sum_children (total_position = computed)
   # calc_total_definitions:   # decisive (calc_source = config); otherwise from formulas / value search
   #   "3. Gesamtleistung": ["+1", "+2"]                       # components: section code or calc-total name
   #   "7. EBITDA": ["+3. Gesamtleistung", "+4", "+5", "+6"]

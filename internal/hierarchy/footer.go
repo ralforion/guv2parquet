@@ -13,8 +13,9 @@ import (
 type TotalPosition string
 
 const (
-	TotalHeader TotalPosition = "header" // caption row
-	TotalFooter TotalPosition = "footer" // footer row at the end of the section (§4.3)
+	TotalHeader   TotalPosition = "header"   // caption row
+	TotalFooter   TotalPosition = "footer"   // footer row at the end of the section (§4.3)
+	TotalComputed TotalPosition = "computed" // no values in the sheet: Σ children (missing_values: sum_children)
 )
 
 // DefaultFooterPattern recognises footer texts (config section_totals.footer_regex).
@@ -30,6 +31,8 @@ type FooterOptions struct {
 	UseStyle         bool           // style as supporting signal (7)
 	StyleOnly        string         // footer on position/style only: "accept" | "warn" | "ignore"
 	HeaderWithValues string         // caption and footer both have values: "keep_header" | "keep_footer" | "error"
+	SortOrder        string         // "caption" (default) | "footer": sort_order of a section with footer row
+	MissingValues    string         // caption without values and footer: "null" (default, + warning) | "sum_children"
 	Tolerance        float64        // value check tolerance (absolute, displayed unit)
 }
 
@@ -75,10 +78,10 @@ func (b *builder) decide(r Row, label, outcome, target string, signals ...string
 // total_position = footer, else the node's own row (0 for a virtual node
 // without footer).
 func (n *Node) ValueRow() int {
-	if n.TotalPosition == TotalFooter {
+	switch {
+	case n.TotalPosition == TotalFooter:
 		return n.FooterRow
-	}
-	if n.Virtual {
+	case n.Virtual, n.TotalPosition == TotalComputed:
 		return 0
 	}
 	return n.Row
@@ -496,18 +499,33 @@ func (b *builder) firstDifference(a, c int) string {
 // finishTotals sets total_position of aggregates without footer to header
 // and warns about aggregates that have neither caption values nor a footer
 // (virtual parents are already reported as parent gaps).
+// With missing_values: sum_children such aggregates (and virtual parents)
+// get total_position = computed instead. sort_order follows the footer row
+// with sort_order: footer.
 func (b *builder) finishTotals() {
+	sum := b.opts.Footer.MissingValues == "sum_children"
 	for _, n := range b.t.Nodes {
+		n.SortRow = n.Row
+		if b.opts.Footer.SortOrder == "footer" && n.FooterRow != 0 {
+			n.SortRow = n.FooterRow
+		}
 		if n.Type != Aggregate || n.FooterRow != 0 {
 			continue
 		}
 		n.TotalPosition = TotalHeader
 		if n.Virtual {
+			if sum {
+				n.TotalPosition = TotalComputed
+			}
 			continue
 		}
 		if has, known := b.hasValues(n.Row); known && !has {
+			if sum {
+				n.TotalPosition = TotalComputed
+				continue
+			}
 			b.t.Warnings = append(b.t.Warnings, Warning{Row: n.Row, Ref: n.Ref, Message: fmt.Sprintf(
-				"aggregate %s has no values in its caption row and no footer was found; values stay NULL", n.Label)})
+				"aggregate %s has no values in its caption row and no footer was found; values stay NULL (section_totals.missing_values: sum_children computes them)", n.Label)})
 		}
 	}
 }

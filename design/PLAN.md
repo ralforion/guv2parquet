@@ -60,7 +60,7 @@ Rules:
 | `grouping_lvl1`..`grouping_lvl4` | INT32, NOT NULL | `1` = level rolled up in this row, `0` = level present or not applicable (SQL `GROUPING(col)`) |
 | `grouping_id`     | INT32, NOT NULL                | bitmask `g1·8 + g2·4 + g3·2 + g4` (SQL `GROUPING_ID`); `0` ⇔ detail row |
 | `sort_order`      | INT32                          | original Excel row order → keeps GuV order in reports |
-| `total_position`  | STRING, nullable               | `header` / `footer` for aggregates — where the total value came from (§4.3) |
+| `total_position`  | STRING, nullable               | `header` / `footer` for aggregates — where the total value came from (§4.3); `computed` = Σ children (no values in the sheet, `section_totals.missing_values: sum_children`) |
 | `record_type`     | STRING, NOT NULL               | `value` (normal fact row) / `calc_component` (definition row of a calc total, §4.5) / `thereof` ("davon" row, §9.9) |
 | `calc_formula`    | STRING, nullable               | calc-total rows: readable definition, e.g. `[EBITDA] - [6]` (§4.5) |
 | `calc_source`     | STRING, nullable               | `config` / `formula` / `value_search` |
@@ -283,6 +283,7 @@ There are two cases:
 4. Accepted as a **calc_total** → node at depth 1 (`grouping_id = 7`), as in §4.2.
 5. Position/style only (no text or formula evidence) → `style_only` rule, by default *accept + warning in the report*.
 6. Caption without values whose footer can't be found → aggregate values `NULL` + warning (or compute Σ children, behind an option).
+   Implemented: `section_totals.missing_values: null | sum_children` (also for virtual parents; `total_position = computed`, no `source_cell`, a column where no child has a value stays NULL) and `section_totals.sort_order: caption | footer` (step 3: `sort_order` at the footer row, so totals sort below their children).
 7. `inspect` prints the decision for every unnumbered row with its winning signals, so the config can be fixed quickly.
 
 Limitation: if cached values only exist and formulas were pasted as values (common after manual corrections), only signals 4–8 remain. That's why the value check (8) gets reported, not silently trusted.

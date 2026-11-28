@@ -157,6 +157,8 @@ func TestParseErrors(t *testing.T) {
 		{"hierarchy:\n  code_regex: '('", "hierarchy.code_regex"},
 		{"hierarchy:\n  unnumbered: maybe", "hierarchy.unnumbered"},
 		{"hierarchy:\n  section_totals:\n    style_only: sometimes", "style_only"},
+		{"hierarchy:\n  section_totals:\n    sort_order: last", "hierarchy.section_totals.sort_order"},
+		{"hierarchy:\n  section_totals:\n    missing_values: zero", "hierarchy.section_totals.missing_values"},
 		{"hierarchy:\n  section_totals:\n    footer_regex: '('", "footer_regex"},
 		{"hierarchy:\n  calc_total_definitions:\n    EBIT: []", "no components"},
 		{"hierarchy:\n  calc_total_definitions:\n    EBIT: ['+']", "empty component"},
@@ -241,6 +243,17 @@ func TestDepthFromOption(t *testing.T) {
 	}
 	if o, x := ov.Codes("  "); o || x {
 		t.Errorf("an empty label is no position: %v %v", o, x)
+	}
+}
+
+func TestSectionTotalOptions(t *testing.T) {
+	c, err := Parse([]byte("hierarchy:\n  section_totals:\n    sort_order: footer\n    missing_values: sum_children\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, _ := c.HierarchyOptions()
+	if h.Footer.SortOrder != "footer" || h.Footer.MissingValues != "sum_children" {
+		t.Errorf("footer options = %+v", h.Footer)
 	}
 }
 

@@ -89,6 +89,7 @@ type Node struct {
 	Depth    int    // 1..4; 0 for the grand total
 	Type     NodeType
 	Row      int     // source row; for virtual nodes the row of their first child
+	SortRow  int     // row for sort_order: Row, or the footer row with section_totals.sort_order: footer
 	Ref      string  // label cell reference ("A5"); "" for virtual nodes
 	Virtual  bool    // created for a parent gap
 	Kind     SegKind // numbering scheme of the node's own (last) code segment, resolved; 0 if unnumbered

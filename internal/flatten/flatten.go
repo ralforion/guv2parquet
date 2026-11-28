@@ -60,6 +60,11 @@ func Flatten(sh *excel.Sheet, l *layout.Layout, t *hierarchy.Tree, m Meta) Resul
 		for i, vc := range l.ValueCols {
 			r := base
 			r.EntityCode, r.EntityName, r.ColumnType = model.Str(vc.EntityCode), model.StrOrNil(vc.EntityName), model.Str(string(vc.Type))
+			if n.TotalPosition == hierarchy.TotalComputed {
+				if sum, ok := childSum(sh, n, vc.Col, m.Values); ok {
+					r.Value = sum.Ptr16()
+				}
+			}
 			if row != 0 {
 				c := cells[i]
 				cv := ParseCell(c, m.Values)
@@ -101,7 +106,7 @@ func nodeRecord(n *hierarchy.Node, m Meta) model.Record {
 		Depth:        int32(n.Depth),
 		NodeType:     string(n.Type),
 		IsLeaf:       n.Type == hierarchy.Leaf || n.Type == hierarchy.Thereof,
-		SortOrder:    int32(n.Row),
+		SortOrder:    int32(sortRow(n)),
 		RecordType:   model.RecordValue,
 		UnitFactor:   m.UnitFactor,
 		Currency:     model.StrOrNil(m.Currency),
@@ -127,6 +132,37 @@ func nodeRecord(n *hierarchy.Node, m Meta) model.Record {
 		r.CalcFormula, r.CalcSource = model.Str(n.Calc.Formula()), model.Str(string(n.Calc.Source))
 	}
 	return r
+}
+
+func sortRow(n *hierarchy.Node) int {
+	if n.SortRow != 0 {
+		return n.SortRow
+	}
+	return n.Row
+}
+
+// childSum is Σ of the children's values in column col, for aggregates with
+// total_position = computed (computed children recursively); ok is false
+// when no child has a value.
+func childSum(sh *excel.Sheet, n *hierarchy.Node, col int, o ValueOptions) (model.Decimal, bool) {
+	var sum model.Decimal
+	any := false
+	for _, ch := range n.Children {
+		var v model.Decimal
+		ok := false
+		switch row := ch.ValueRow(); {
+		case ch.TotalPosition == hierarchy.TotalComputed:
+			v, ok = childSum(sh, ch, col, o)
+		case row != 0:
+			if cv := ParseCell(sh.Cell(row, col), o); cv.Value != nil {
+				v, ok = *cv.Value, true
+			}
+		}
+		if ok {
+			sum, any = sum.Add(v), true
+		}
+	}
+	return sum, any
 }
 
 func issue(s ValueStatus) bool {

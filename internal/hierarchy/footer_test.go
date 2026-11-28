@@ -294,3 +294,48 @@ func TestFooterDecisionsForOtherUnnumberedRows(t *testing.T) {
 		`A5 "Jahresergebnis" → grand_total [config]`,
 	})
 }
+
+func TestFooterSortAndMissingValues(t *testing.T) {
+	grid := [][]any{footHead,
+		{"1", "Umsatz"},
+		{"1.1", "Inland", 60, 30},
+		{"1.2", "Ausland", 40, 20},
+		{nil, "Summe 1", 100, 50},
+		{"2", "Material"},         // no values, no footer
+		{"2.1", "Roh", -10, nil},  // D empty
+		{"2.2", "Fremd", -5, nil}, // D empty → Σ in D stays NULL
+		{"3.1.1", "Lücke", 7, 1},  // virtual 3 and 3.1
+	}
+	sh, l := loadGrid(t, grid)
+
+	tree, err := Build(sh, l, DefaultOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := tree.Find("1"); n.SortRow != 2 || n.TotalPosition != TotalFooter {
+		t.Errorf("default: 1 sort row %d total %s", n.SortRow, n.TotalPosition)
+	}
+	if n := tree.Find("2"); n.TotalPosition != TotalHeader || n.ValueRow() != 6 {
+		t.Errorf("default: 2 = %s value row %d", n.TotalPosition, n.ValueRow())
+	}
+	checkWarnings(t, tree, []string{"parent gap", "parent gap", "aggregate 2 Material has no values in its caption row and no footer was found; values stay NULL"})
+
+	opts := DefaultOptions()
+	opts.Footer.SortOrder, opts.Footer.MissingValues = "footer", "sum_children"
+	tree, err = Build(sh, l, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := tree.Find("1"); n.SortRow != 5 || n.Row != 2 {
+		t.Errorf("sort_order footer: 1 sort row %d (row %d), want 5", n.SortRow, n.Row)
+	}
+	if n := tree.Find("1.1"); n.SortRow != 3 {
+		t.Errorf("1.1 sort row %d", n.SortRow)
+	}
+	for _, code := range []string{"2", "3", "3.1"} {
+		if n := tree.Find(code); n.TotalPosition != TotalComputed || n.ValueRow() != 0 {
+			t.Errorf("%s = %s value row %d, want computed", code, n.TotalPosition, n.ValueRow())
+		}
+	}
+	checkWarnings(t, tree, []string{"parent gap", "parent gap"}) // no "values stay NULL"
+}

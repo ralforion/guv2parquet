@@ -233,3 +233,71 @@ func levels(r model.Record) []string {
 	}
 	return out
 }
+
+func TestFlattenComputedAndFooterSort(t *testing.T) {
+	f := excelize.NewFile()
+	defer f.Close()
+	grid := [][]any{
+		{"Nr", "Text", "C100 Alpha", "C200 Beta"},
+		{"1", "Umsatz"},
+		{"1.1", "Inland", 60, 30},
+		{nil, "Summe 1", 60, 30},
+		{"2", "Material"},
+		{"2.1", "Roh", -10, nil},
+		{"2.2", "Fremd", -5, nil},
+		{"3.1.1", "Lücke", 7, 1},
+	}
+	for r, row := range grid {
+		for c, v := range row {
+			if v != nil {
+				ref, _ := excelize.CoordinatesToCellName(c+1, r+1)
+				if err := f.SetCellValue("Sheet1", ref, v); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	}
+	p := filepath.Join(t.TempDir(), "c.xlsx")
+	if err := f.SaveAs(p); err != nil {
+		t.Fatal(err)
+	}
+	sh, _ := excel.Load(p, "")
+	l, _ := layout.Detect(sh)
+	opts := hierarchy.DefaultOptions()
+	opts.Footer.SortOrder, opts.Footer.MissingValues = "footer", "sum_children"
+	tree, err := hierarchy.Build(sh, l, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := Flatten(sh, l, tree, Meta{Scenario: "ACT", Values: DefaultValueOptions()})
+	var got []string
+	for _, r := range res.Records {
+		got = append(got, fmt.Sprintf("%s|%s|%s|sort %d|%s|cell %s", strings.Join(levels(r), ">"), str(r.EntityCode), val(r), r.SortOrder, str(r.TotalPosition), str(r.SourceCell)))
+	}
+	want := []string{
+		"1 Umsatz|C100|60.0000|sort 4|footer|cell C4",
+		"1 Umsatz|C200|30.0000|sort 4|footer|cell D4",
+		"1 Umsatz>1.1 Inland|C100|60.0000|sort 3|<nil>|cell C3",
+		"1 Umsatz>1.1 Inland|C200|30.0000|sort 3|<nil>|cell D3",
+		"2 Material|C100|-15.0000|sort 5|computed|cell <nil>",
+		"2 Material|C200|NULL|sort 5|computed|cell <nil>",
+		"2 Material>2.1 Roh|C100|-10.0000|sort 6|<nil>|cell C6",
+		"2 Material>2.1 Roh|C200|NULL|sort 6|<nil>|cell D6",
+		"2 Material>2.2 Fremd|C100|-5.0000|sort 7|<nil>|cell C7",
+		"2 Material>2.2 Fremd|C200|NULL|sort 7|<nil>|cell D7",
+		"3|C100|7.0000|sort 8|computed|cell <nil>",
+		"3|C200|1.0000|sort 8|computed|cell <nil>",
+		"3>3.1|C100|7.0000|sort 8|computed|cell <nil>",
+		"3>3.1|C200|1.0000|sort 8|computed|cell <nil>",
+		"3>3.1>3.1.1 Lücke|C100|7.0000|sort 8|<nil>|cell C8",
+		"3>3.1>3.1.1 Lücke|C200|1.0000|sort 8|<nil>|cell D8",
+	}
+	checkRecords(t, got, want)
+}
+
+func checkRecords(t *testing.T, got, want []string) {
+	t.Helper()
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("records:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
