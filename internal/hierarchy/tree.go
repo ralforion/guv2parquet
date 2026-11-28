@@ -73,6 +73,9 @@ type Node struct {
 	Children []*Node // hierarchy children (never thereof nodes)
 	Thereof  []*Node // "davon" rows of this position, in sheet order
 
+	Formulas     []CellFormula // analysed formulas of the entity columns (Build only)
+	FormulaClass FormulaClass  // consensus of Formulas
+
 	ownKind SegKind // context-free kind of the last segment (may be SegAmbiguous)
 }
 
@@ -123,7 +126,8 @@ type Row struct {
 	Text string // text cell (split mode); "" in combined mode
 }
 
-// Build reads the labelled data rows of sh as described by l and builds the tree.
+// Build reads the labelled data rows of sh as described by l, builds the tree
+// and classifies the rows by their entity-column formulas.
 func Build(sh *excel.Sheet, l *layout.Layout, opts Options) (*Tree, error) {
 	var rows []Row
 	for r := l.FirstDataRow; r >= 1 && r <= l.LastDataRow; r++ {
@@ -137,7 +141,12 @@ func Build(sh *excel.Sheet, l *layout.Layout, opts Options) (*Tree, error) {
 		}
 		rows = append(rows, row)
 	}
-	return BuildRows(rows, opts)
+	t, err := BuildRows(rows, opts)
+	if err != nil {
+		return nil, err
+	}
+	t.analyzeFormulas(sh, l)
+	return t, nil
 }
 
 // Build errors.

@@ -394,14 +394,29 @@ func TestBuildReferenceWorkbook(t *testing.T) {
 			t.Errorf("aggregate %s has %d children, want 2", n.Code, len(n.Children))
 		}
 	}
-	// Golden facts PLAN §2.3: aggregates 1,2,4,5,6,8; 12 level-2 leaves. Calc totals
-	// (3,7,9,11,13,15) are still plain level-1 leaves here; formula analysis
-	// reclassifies them.
+	// Golden facts PLAN §2.3: aggregates 1,2,4,5,6,8 (2 children each); leaves at
+	// level 2: 12; leaves at level 1: 10,12,14; calc totals 3,7,9,11,13,15 (by formula).
 	if got := strings.Join(byType[Aggregate], ","); got != "1,2,4,5,6,8" {
 		t.Errorf("aggregates = %s", got)
 	}
-	if got := strings.Join(byType[Leaf], ","); got != "3,7,9,10,11,12,13,14,15" {
+	if got := strings.Join(byType[Leaf], ","); got != "10,12,14" {
 		t.Errorf("level-1 leaves = %s", got)
+	}
+	if got := strings.Join(byType[CalcTotal], ","); got != "3,7,9,11,13,15" {
+		t.Errorf("calc totals = %s", got)
+	}
+	for _, n := range tree.Nodes {
+		want := map[NodeType]FormulaClass{Aggregate: ClassAggregate, CalcTotal: ClassCalcTotal, Leaf: ClassNone}[n.Type]
+		if n.FormulaClass != want {
+			t.Errorf("%s: formula class %q, want %q", n.Code, n.FormulaClass, want)
+		}
+		// 4 entity columns analysed (C..F), never G (elimination) or H (Gesamt)
+		if wantN := map[bool]int{true: 4, false: 0}[n.Type != Leaf]; len(n.Formulas) != wantN {
+			t.Errorf("%s: %d analysed formulas, want %d", n.Code, len(n.Formulas), wantN)
+		}
+	}
+	if f := tree.Find("7").Formulas[0]; f.Ref != "C18" || f.Text != "C8+C9+C12+C15" || len(f.Terms) != 4 {
+		t.Errorf("7 formula = %+v", f)
 	}
 	if level2Leaves != 12 {
 		t.Errorf("level-2 leaves = %d, want 12", level2Leaves)

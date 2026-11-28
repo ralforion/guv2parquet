@@ -24,3 +24,4 @@ Go CLI: hierarchical GuV Excel → flat Parquet for Dremio. Spec: `design/PLAN.m
 - `layout` counts only string cells as position codes (numeric-typed codes would collide with values); test fixtures via `buildSheet(t, [][]any{...})` with `fx{v, f}` for formula cells.
 - `go test ./... -update` fails in packages that don't define `-update` → golden helpers also honour `UPDATE_GOLDEN=1` (see `cmd/guv2parquet/inspect_test.go`).
 - `hierarchy.BuildRows([]Row, opts)` is the testable core of `Build`; in tests `rows("2.1;Text", "EBIT")` makes split (`code;text`) or combined rows from A2 down.
+- hierarchy tests with real cells: `loadGrid(t, [][]any{...})` (formula_test.go) returns sheet + detected layout; `Build` = `BuildRows` + `analyzeFormulas`.

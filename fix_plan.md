@@ -15,8 +15,8 @@ Ordered task list for the Ralph loop. One item per iteration. `[ ]` open, `[x]` 
 - [x] `internal/hierarchy`: parse/normalise codes (`1.` → `1`, `1.1`), stack-based tree up to 4 levels, parent gaps (virtual parent + warning), duplicate codes (error)
 - [x] Code formats beyond numeric (PLAN §9.1): Roman numerals and letters per segment (`I.`, `A.`, `2.1.a`), letter/Roman ambiguity resolved by previous sibling, warning if unresolved
 - [x] "davon" rows (PLAN §9.9): `skip_rows_regex` default `^(davon|nachrichtlich)` → thereof node one level below its position; below level 4 → warning + skip; synthetic fixture
-- [ ] Formula analysis (entity columns only, never `Gesamt`): parse `+`/`-`/`SUM()` references → classify row as aggregate (refs own children), calc_total (refs other level-1 rows), leaf (constant); numbered calc totals 3,7,9,11,13,15 are level-1 leaves until then (update `TestBuildReferenceWorkbook`)
-- [ ] Calc-total definitions → components with signs (PLAN §4.5); golden: 14 components for the test file
+- [x] Formula analysis (entity columns only, never `Gesamt`): parse `+`/`-`/`SUM()` references → classify row as aggregate (refs own children), calc_total (refs other level-1 rows), leaf (constant); numbered calc totals 3,7,9,11,13,15 are level-1 leaves until then (update `TestBuildReferenceWorkbook`)
+- [ ] Calc-total definitions → components with signs (PLAN §4.5); golden: 14 components for the test file — build from `Node.Formulas[].Terms/Nodes` (consensus across entity columns), `calc_formula` text like `[EBITDA] - [6]`
 - [ ] Footer-total recognition (PLAN §4.3) with synthetic fixture generated in Go
 - [ ] Value-search fallback for calc totals without formulas (PLAN §4.5 step 3) with synthetic fixture
 
