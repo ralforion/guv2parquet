@@ -266,6 +266,7 @@ Limitation: if cached values only exist and formulas were pasted as values (comm
 
 - Use excelize's **cached value** (`GetCellValue` with raw option / `GetCellType`), not recalculation. If the file was never saved by Excel (cached values missing), warn — `CalcCellValue` exists but has limited function coverage.
 - Number parsing: handle formatted text values — `1.234,56`, `(1.234)` → negative, `-`/`–` → 0 or NULL (configurable), `#DIV/0!`/`#REF!` → NULL + `value_raw` + validation error.
+  Implemented (`flatten.ParseCell`): cached numbers exactly via `model.ParseDecimal`; numbers stored as text with `()` or trailing `-` (SAP) as negative, spaces/NBSP/apostrophes as thousands separators; with both `.` and `,` the last one is the decimal separator, a separator used repeatedly groups thousands, a single one followed by ≠ 3 digits (or after > 3 digits) is decimal, and `1.234` / `1,234` follow the locale option (default `de` → 1234 / 1.234). `value_raw` keeps the original text whenever it was not a plain number; other text (`n/a`, `%`, currency signs) → NULL + `value_raw`; a formula without cached value → NULL + validation warning.
 - Merged header cells: resolve merged ranges so a company name spanning columns is propagated.
 - Hidden rows/columns: include by default, flag via config option `skip_hidden`.
 
