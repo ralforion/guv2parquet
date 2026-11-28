@@ -1,0 +1,21 @@
+# build output
+/bin/
+/out/
+
+# confidential real-world sheets (local smoke tests only)
+testdata/private/
+
+# Ralph loop / Claude Code local state
+.ralph/
+.claude/*.local.*
+
+# editors / OS
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# test artefacts
+*.test
+*.out
+coverage.*

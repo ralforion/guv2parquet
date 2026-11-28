@@ -3,8 +3,8 @@
 Ordered task list for the Ralph loop. One item per iteration. `[ ]` open, `[x]` done.
 
 ## M0 Setup
-- [ ] Module and directory layout already exist (`go.mod`, `cmd/`, `internal/*`): run `go mod tidy` once code imports the deps; add Makefile (`build`, `test`, `lint`), `.gitignore` (incl. `testdata/private/`, `out/`)
-- [ ] `cmd/guv2parquet` with cobra: commands `convert`, `inspect`, `validate` (stubs only allowed here, returning "not implemented" errors with tests)
+- [x] Module and directory layout already exist (`go.mod`, `cmd/`, `internal/*`): run `go mod tidy` once code imports the deps; add Makefile (`build`, `test`, `lint`), `.gitignore` (incl. `testdata/private/`, `out/`) — `doc.go` per package; tidy moved to next item (no imports yet)
+- [ ] `cmd/guv2parquet` with cobra: commands `convert`, `inspect`, `validate` (stubs only allowed here, returning "not implemented" errors with tests); run `go mod tidy` (deps become direct)
 
 ## M1 Excel reading
 - [ ] `internal/excel`: load workbook via excelize; per cell: cached value, formula, type, style (bold, fill colour, borders, indent), comment; merged ranges

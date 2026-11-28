@@ -17,4 +17,4 @@ You are working on `guv2parquet`, a Go CLI that converts a hierarchical GuV Exce
 Rules:
 - The golden facts in design/PLAN.md §2.3 are the acceptance criteria. If code and spec disagree, the spec wins; if the spec is wrong or ambiguous, write the question into `fix_plan.md` under "Open questions" and pick another item.
 - Stay in this repository. No network access except Go module downloads.
-- When **every** item in `fix_plan.md` is checked and all checks pass, append a single line `RALPH_DONE` to the end of `fix_plan.md` and commit.
+- When **every** item in `fix_plan.md` is checked and all checks pass, append a single line `RALPH_DONE` to the end of `fix_plan.md`, commit, and then output exactly `<promise>RALPH_DONE</promise>`. Never output that promise before this condition is really met.

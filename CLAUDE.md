@@ -16,3 +16,5 @@ Go CLI: hierarchical GuV Excel → flat Parquet for Dremio. Spec: `design/PLAN.m
 - Read cached cell values; analyse formulas only in entity columns, never in the `Gesamt` column.
 
 ## Learnings
+- `go vet`/`go test ./...` exit 1 when no package exists → every `internal/*` keeps a `doc.go`.
+- GNU make predefines `LINT`; Makefile uses `GOLANGCI` (`make lint GOLANGCI=0` skips the old local golangci-lint 1.57/go1.22 if it chokes on go1.26).
