@@ -2,8 +2,7 @@ package model
 
 import (
 	"errors"
-	"math/big"
-	"strings"
+	"fmt"
 	"testing"
 )
 
@@ -81,8 +80,8 @@ func TestDecimalBytes16(t *testing.T) {
 	for _, tt := range tests {
 		d := MustParseDecimal(tt.in)
 		b := d.Bytes16()
-		if got := new(big.Int).SetBytes(b[:]).Text(16); strings.TrimLeft(tt.want, "0") != got && !(got == "0" && strings.Trim(tt.want, "0") == "") {
-			t.Errorf("%s.Bytes16() = %x, want %s", tt.in, b, tt.want)
+		if got := fmt.Sprintf("%x", b); got != tt.want {
+			t.Errorf("%s.Bytes16() = %s, want %s", tt.in, got, tt.want)
 		}
 		if back := DecimalFromBytes16(b); back.Cmp(d) != 0 {
 			t.Errorf("round trip %s → %s", tt.in, back)

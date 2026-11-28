@@ -12,14 +12,15 @@ build:
 test:
 	go test ./...
 
-# gofmt + go vet always; golangci-lint is opt-in (make lint GOLANGCI=1): the
-# local 1.57 build (go1.22) cannot load go1.26 export data.
-GOLANGCI ?= 0
+# gofmt + go vet + golangci-lint (pinned, built with this module's Go via
+# go run, so no local install is needed; GOLANGCI=0 skips it).
+GOLANGCI ?= 1
+GOLANGCI_VERSION ?= v2.15.0
 lint:
 	@out="$$(gofmt -l .)"; if [ -n "$$out" ]; then echo "gofmt needed:"; echo "$$out"; exit 1; fi
 	go vet ./...
-	@if [ "$(GOLANGCI)" = "1" ] && command -v golangci-lint >/dev/null 2>&1; then \
-		golangci-lint run ./...; \
+	@if [ "$(GOLANGCI)" = "1" ]; then \
+		go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_VERSION) run ./...; \
 	else \
 		echo "golangci-lint skipped"; \
 	fi

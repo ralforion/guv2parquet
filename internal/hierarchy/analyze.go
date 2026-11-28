@@ -161,10 +161,9 @@ func (t *Tree) applyFormulaClass(n *Node) {
 			t.warnNode(n, "formula %s (%s) leaves out child rows %s", rep.Ref, rep.Text, strings.Join(missing, ", "))
 		}
 	case ClassCalcTotal:
-		switch {
-		case n.Type == Leaf || n.Type == CalcTotal:
+		if n.Type == Leaf || n.Type == CalcTotal {
 			n.Type = CalcTotal
-		default:
+		} else {
 			t.warnNode(n, "formula %s (%s) combines level-1 rows, but the row has children; kept as %s", rep.Ref, rep.Text, n.Type)
 		}
 	case ClassOther:

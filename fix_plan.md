@@ -46,7 +46,7 @@ Ordered task list for the Ralph loop. One item per iteration. `[ ]` open, `[x]` 
 
 ## Spec gaps found while writing the README (PLAN items no task covered yet)
 - [x] `configs/example-layout.yaml` (PLAN §3, M0): commented example config, parsed by a test — converting the reference file with it reproduces the golden CSV byte for byte
-- [ ] CI (PLAN M0): GitHub Actions workflow running `go build`, `go vet`, `go test` (+ golangci-lint with a Go-1.26-capable version)
+- [x] CI (PLAN M0): GitHub Actions workflow running `go build`, `go vet`, `go test` (+ golangci-lint with a Go-1.26-capable version) — `.github/workflows/ci.yml`: gofmt, build, vet, test, golangci-lint v2.15.0, cross-compile 5 targets, smoke test
 - [ ] `data.last_row` marker text (PLAN §4.1 "stop at marker text"): e.g. `last_row_marker: '^Quelle'` ends the data area
 - [ ] Depth from indent / leading spaces for sheets without numbering (PLAN §4.2 fallback, `label.depth_from: code | indent | spaces`)
 - [ ] Footer options (PLAN §4.3 steps 3, 6): `sort_order` at the footer row (configurable), and Σ children for captions without values and without footer (behind an option)

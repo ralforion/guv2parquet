@@ -320,8 +320,7 @@ func (b *builder) textEvidence(idx int, name string, cands []*Node) (target *Nod
 		}
 		return nil, nil, ref
 	}
-	switch {
-	case ref == "":
+	if ref == "" {
 		return cands[0], signals, "" // bare "Summe": innermost open section
 	}
 	return nil, nil, ref
