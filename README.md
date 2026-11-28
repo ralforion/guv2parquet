@@ -151,7 +151,7 @@ guv2parquet inspect --in GuV.xlsx --write-config configs/guv.yaml   # freeze wha
 guv2parquet convert --in GuV_2026-11.xlsx --config configs/guv.yaml --out out/guv_2026-11.parquet
 ```
 
-A written config is a **contract**: it pins rows, label and value columns, the header and type of every value column (`columns.expect`) and the calc-total definitions — a new export whose headers changed fails instead of being read differently. Main keys (full list: PLAN §4.1):
+[`configs/example-layout.yaml`](configs/example-layout.yaml) documents every key with comments; it describes the reference workbook and reproduces its golden output. A written config is a **contract**: it pins rows, label and value columns, the header and type of every value column (`columns.expect`) and the calc-total definitions — a new export whose headers changed fails instead of being read differently. Main keys (full list: PLAN §4.1):
 
 ```yaml
 sheet: GuV                      # or sheet_index: 0   (--sheet wins)

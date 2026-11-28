@@ -302,3 +302,20 @@ func TestREADMEConfigExample(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestExampleLayoutConfig(t *testing.T) {
+	c, err := Load("../../configs/example-layout.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.HierarchyOptions(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.ValidateOptions(); err != nil {
+		t.Fatal(err)
+	}
+	ov, err := c.LayoutOverrides()
+	if err != nil || ov.HeaderRow != 1 || ov.FromCol != 3 || ov.ToCol != 8 || len(ov.Types) != 2 {
+		t.Errorf("overrides = %+v, %v", ov, err)
+	}
+}

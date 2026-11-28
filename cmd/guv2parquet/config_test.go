@@ -242,3 +242,37 @@ func TestSkipHiddenCommands(t *testing.T) {
 		t.Errorf("convert skip (2 positions × 1 column): %v\n%s", err, stdout)
 	}
 }
+
+// TestExampleConfig: configs/example-layout.yaml describes the reference
+// workbook; converting with it reproduces the golden CSV byte for byte
+// (incl. currency EUR, which only a config can set).
+func TestExampleConfig(t *testing.T) {
+	fixClock(t, time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC))
+	dir := t.TempDir()
+	csvOut := filepath.Join(dir, "guv.csv")
+	stdout, stderr, err := runCLI(t, "convert", "--in", refWorkbook, "--config", "../../configs/example-layout.yaml",
+		"--out", filepath.Join(dir, "guv.parquet"), "--csv", csvOut, "--period", "2026-10-31")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, stderr)
+	}
+	if !strings.Contains(stdout, "validation: 0 errors, 1 warnings") {
+		t.Errorf("summary = %q", stdout)
+	}
+	got, err := os.ReadFile(csvOut)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := os.ReadFile(goldenCSV)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != string(want) {
+		g, w := readCSV(t, got), readCSV(t, want)
+		for i := range min(len(g), len(w)) {
+			if strings.Join(g[i], ",") != strings.Join(w[i], ",") {
+				t.Fatalf("line %d differs from the golden CSV:\ngot  %v\nwant %v", i+1, g[i], w[i])
+			}
+		}
+		t.Fatalf("%d lines, golden %d", len(g), len(w))
+	}
+}
