@@ -191,6 +191,23 @@ func TestCodeRegexOption(t *testing.T) {
 	}
 }
 
+func TestSkipHiddenOption(t *testing.T) {
+	c, err := Parse([]byte("data:\n  skip_hidden: true\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ov, _ := c.LayoutOverrides()
+	h, _ := c.HierarchyOptions()
+	if !ov.SkipHidden || !h.SkipHidden {
+		t.Errorf("skip_hidden: layout %v, hierarchy %v", ov.SkipHidden, h.SkipHidden)
+	}
+	ov, _ = (&Config{}).LayoutOverrides()
+	h, _ = (&Config{}).HierarchyOptions()
+	if ov.SkipHidden || h.SkipHidden {
+		t.Error("default must include hidden rows and columns")
+	}
+}
+
 func TestSelectSheet(t *testing.T) {
 	names := []string{"GuV", "Info"}
 	idx := 1

@@ -207,7 +207,7 @@ manual_detection:
   comments: true                      # a cell comment marks the cell as manual
 ```
 
-Implemented (`internal/config`, decoded strictly — unknown keys are errors): all keys above except `data.skip_hidden` (§4.4), plus:
+Implemented (`internal/config`, decoded strictly — unknown keys are errors): all keys above, plus `data.skip_hidden` (§4.4) and:
 
 ```yaml
 columns:
@@ -293,6 +293,7 @@ Limitation: if cached values only exist and formulas were pasted as values (comm
   Implemented (`flatten.ParseCell`): cached numbers exactly via `model.ParseDecimal`; numbers stored as text with `()` or trailing `-` (SAP) as negative, spaces/NBSP/apostrophes as thousands separators; with both `.` and `,` the last one is the decimal separator, a separator used repeatedly groups thousands, a single one followed by ≠ 3 digits (or after > 3 digits) is decimal, and `1.234` / `1,234` follow the locale option (default `de` → 1234 / 1.234). `value_raw` keeps the original text whenever it was not a plain number; other text (`n/a`, `%`, currency signs) → NULL + `value_raw`; a formula without cached value → NULL + validation warning.
 - Merged header cells: resolve merged ranges so a company name spanning columns is propagated.
 - Hidden rows/columns: include by default, flag via config option `skip_hidden`.
+  Implemented: `data.skip_hidden: true` leaves hidden data rows out of the hierarchy and hidden columns out of the value columns; a formula that references a skipped row is reported (`references hidden row N, which skip_hidden leaves out`), and `inspect` always lists hidden data rows / columns and whether they are included or skipped.
 
 ### 4.5 Calculated totals spanning multiple sections
 

@@ -32,7 +32,7 @@ func runInspect(cmd *cobra.Command, o *inspectOptions) error {
 		return err
 	}
 	var buf bytes.Buffer
-	if err := printInspect(&buf, o.in, p.sheets, p.sheet, p.layout, o.rows); err != nil {
+	if err := printInspect(&buf, o.in, p.sheets, p.sheet, p.layout, o.rows, cfg.Data.SkipHidden); err != nil {
 		return err
 	}
 	treeErr := p.buildTree()
@@ -75,7 +75,7 @@ func trimTrailingSpace(s string) string {
 
 // printInspect writes the detected layout and the first maxRows labelled data
 // rows (0 = all) in a human-readable form.
-func printInspect(out io.Writer, path string, sheets []string, sh *excel.Sheet, l *layout.Layout, maxRows int) error {
+func printInspect(out io.Writer, path string, sheets []string, sh *excel.Sheet, l *layout.Layout, maxRows int, skipHidden bool) error {
 	tw := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
 	p := func(format string, args ...any) { fmt.Fprintf(tw, format, args...) }
 
@@ -96,6 +96,9 @@ func printInspect(out io.Writer, path string, sheets []string, sh *excel.Sheet, 
 		p("Labels:\tcombined, column %s\n", colName(l.CodeCol))
 	}
 	p("Data rows:\t%d-%d (%d rows)\n", l.FirstDataRow, l.LastDataRow, l.LastDataRow-l.FirstDataRow+1)
+	if h := hiddenSummary(sh, l, skipHidden); h != "" {
+		p("Hidden:\t%s\n", h)
+	}
 	if err := tw.Flush(); err != nil {
 		return err
 	}
@@ -164,6 +167,36 @@ func printInspect(out io.Writer, path string, sheets []string, sh *excel.Sheet, 
 		}
 	}
 	return tw.Flush()
+}
+
+// hiddenSummary lists hidden data rows and value-area columns (PLAN §4.4).
+func hiddenSummary(sh *excel.Sheet, l *layout.Layout, skip bool) string {
+	var rows, cols []string
+	for r := l.FirstDataRow; r <= l.LastDataRow; r++ {
+		if sh.RowHidden(r) {
+			rows = append(rows, fmt.Sprint(r))
+		}
+	}
+	for c := max(l.CodeCol, l.TextCol) + 1; c <= sh.MaxCol; c++ {
+		if sh.ColHidden(c) {
+			cols = append(cols, colName(c))
+		}
+	}
+	if len(rows) == 0 && len(cols) == 0 {
+		return ""
+	}
+	var parts []string
+	if len(rows) > 0 {
+		parts = append(parts, "rows "+refList(rows))
+	}
+	if len(cols) > 0 {
+		parts = append(parts, "columns "+refList(cols))
+	}
+	mode := "included (data.skip_hidden: true leaves them out)"
+	if skip {
+		mode = "skipped (data.skip_hidden)"
+	}
+	return strings.Join(parts, "; ") + " — " + mode
 }
 
 func firstEntityCol(l *layout.Layout) *layout.ValueColumn {

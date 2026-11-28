@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/parquet-go/parquet-go"
+	"github.com/xuri/excelize/v2"
 
 	"github.com/ralforion/guv2parquet/internal/model"
 )
@@ -199,5 +200,45 @@ func TestConvertWithCodeRegex(t *testing.T) {
 	}
 	if r := recs[2]; *r.Lvl1 != "K10 Umsatz" || *r.Lvl2 != "K10-1 Inland" || *r.Lvl2Code != "K10.1" || r.GroupingID != 0 {
 		t.Errorf("K10-1 record = lvl1 %s lvl2 %s code %s grouping %d", *r.Lvl1, *r.Lvl2, *r.Lvl2Code, r.GroupingID)
+	}
+}
+
+func TestSkipHiddenCommands(t *testing.T) {
+	f := excelize.NewFile()
+	defer f.Close()
+	for r, row := range [][]any{{"Nr", "Text", "C100 Alpha", "C200 Beta"}, {"1", "Umsatz", 100, 50}, {"1.1", "Inland", 60, 30}, {"1.2", "Ausland", 40, 20}} {
+		for c, v := range row {
+			ref, _ := excelize.CoordinatesToCellName(c+1, r+1)
+			if err := f.SetCellValue("Sheet1", ref, v); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := f.SetRowVisible("Sheet1", 4, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.SetColVisible("Sheet1", "D", false); err != nil {
+		t.Fatal(err)
+	}
+	in := filepath.Join(t.TempDir(), "h.xlsx")
+	if err := f.SaveAs(in); err != nil {
+		t.Fatal(err)
+	}
+	cfg := writeFile(t, "skip.yaml", "data:\n  skip_hidden: true\n")
+	out := filepath.Join(t.TempDir(), "h.parquet")
+
+	stdout, _, err := runCLI(t, "inspect", "--in", in)
+	if err != nil || !strings.Contains(stdout, "Hidden:      rows 4; columns D — included (data.skip_hidden: true leaves them out)") {
+		t.Errorf("inspect default: %v\n%s", err, stdout)
+	}
+	stdout, _, err = runCLI(t, "inspect", "--in", in, "--config", cfg)
+	if err != nil || !strings.Contains(stdout, "rows 4; columns D — skipped (data.skip_hidden)") {
+		t.Errorf("inspect skip: %v\n%s", err, stdout)
+	}
+	if stdout, _, err = runCLI(t, "convert", "--in", in, "--out", out); err != nil || !strings.Contains(stdout, "6 records (6 value") {
+		t.Errorf("convert default (3 positions × 2 columns): %v\n%s", err, stdout)
+	}
+	if stdout, _, err = runCLI(t, "convert", "--in", in, "--out", out, "--config", cfg); err != nil || !strings.Contains(stdout, "2 records (2 value") {
+		t.Errorf("convert skip (2 positions × 1 column): %v\n%s", err, stdout)
 	}
 }

@@ -49,6 +49,7 @@ type Layout struct {
 	CodeCol      int
 	TextCol      int // == CodeCol in combined mode
 	ValueCols    []ValueColumn
+	SkippedCols  []int // hidden columns left out because of SkipHidden
 
 	codes func(string) (bool, bool) // code test; nil = looksLikeCode
 }
@@ -160,6 +161,7 @@ type Overrides struct {
 	Skip               []string  // header texts of columns to ignore (case-insensitive)
 	Types              []TypeRule
 	Expect             []ExpectedHeader // contract: a changed export fails instead of being read differently
+	SkipHidden         bool             // hidden value columns are no value columns (config data.skip_hidden)
 	// Codes replaces the built-in code test (config code_regex): code alone,
 	// or code followed by text. nil = built-in shapes.
 	Codes func(label string) (codeOnly, codeText bool)
@@ -364,6 +366,10 @@ func (l *Layout) detectValueCols(s *excel.Sheet, ov Overrides) error {
 		from, to = ov.FromCol, ov.ToCol
 	}
 	for col := from; col <= to; col++ {
+		if ov.SkipHidden && s.ColHidden(col) {
+			l.SkippedCols = append(l.SkippedCols, col)
+			continue
+		}
 		if ov.FromCol == 0 {
 			values, texts := 0, 0
 			for row := l.FirstDataRow; row >= 1 && row <= l.LastDataRow; row++ {

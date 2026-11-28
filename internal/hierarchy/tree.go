@@ -46,6 +46,7 @@ type Options struct {
 	Unnumbered  UnnumberedPolicy
 	Thereof     *regexp.Regexp     // unnumbered rows whose text matches become thereof nodes; nil = off
 	Codes       *CodePattern       // custom code parser (config code_regex); nil = built-in (PLAN §9.1)
+	SkipHidden  bool               // hidden data rows are left out (config data.skip_hidden, PLAN §4.4)
 	Footer      FooterOptions      // totals at the end of a section (PLAN §4.3)
 	ValueSearch ValueSearchOptions // calc-total definitions from values (PLAN §4.5 step 3)
 	// CalcDefinitions are configured calc-total definitions (config
@@ -130,9 +131,10 @@ func (w Warning) String() string {
 
 // Tree is the parsed hierarchy.
 type Tree struct {
-	Nodes     []*Node // all nodes incl. thereof nodes in sheet order; virtual parents precede their first child
-	Warnings  []Warning
-	Decisions []Decision // how each unnumbered row was handled (for inspect)
+	Nodes       []*Node // all nodes incl. thereof nodes in sheet order; virtual parents precede their first child
+	Warnings    []Warning
+	Decisions   []Decision // how each unnumbered row was handled (for inspect)
+	SkippedRows []int      // hidden data rows left out because of Options.SkipHidden
 }
 
 // Find returns the node with the normalised code, or nil.
@@ -168,7 +170,12 @@ type ValueCell struct {
 // calc-total definitions (from formulas, else by value search).
 func Build(sh *excel.Sheet, l *layout.Layout, opts Options) (*Tree, error) {
 	var rows []Row
+	var skipped []int
 	for r := l.FirstDataRow; r >= 1 && r <= l.LastDataRow; r++ {
+		if opts.SkipHidden && sh.RowHidden(r) {
+			skipped = append(skipped, r)
+			continue
+		}
 		codeCell := sh.Cell(r, l.CodeCol)
 		row := Row{Row: r, Ref: codeCell.Ref, Code: codeCell.Value, Style: codeCell.Style}
 		if l.LabelMode == layout.Split && l.TextCol != l.CodeCol {
@@ -188,6 +195,7 @@ func Build(sh *excel.Sheet, l *layout.Layout, opts Options) (*Tree, error) {
 	if err != nil {
 		return nil, err
 	}
+	t.SkippedRows = skipped
 	t.analyzeFormulas(sh, l)
 	if err := t.applyConfigDefinitions(opts.CalcDefinitions); err != nil {
 		return nil, err

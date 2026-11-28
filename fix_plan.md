@@ -41,7 +41,7 @@ Ordered task list for the Ralph loop. One item per iteration. `[ ]` open, `[x]` 
 ## M7 Polish
 - [x] Optional YAML config (PLAN §4.1): load, override auto-detection; `inspect --write-config`; wire `--config` into inspect/convert/validate
 - [x] `hierarchy.code_regex` (PLAN §4.1, §9.1): custom code pattern — groups = code segments, last group = text; replaces the built-in code parser when set
-- [ ] `data.skip_hidden` (PLAN §4.4): hidden rows / columns are skipped (default: included)
+- [x] `data.skip_hidden` (PLAN §4.4): hidden rows / columns are skipped (default: included)
 - [ ] README with usage + Dremio views/queries from PLAN §8 (incl. `guv_thereof`)
 
 ## Open questions

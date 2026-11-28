@@ -45,10 +45,11 @@ type Header struct {
 
 // Data: data rows, label columns, value columns.
 type Data struct {
-	FirstRow  int    `yaml:"first_row,omitempty"`
-	LastRow   Row    `yaml:"last_row,omitempty"` // number or "auto"
-	Label     Label  `yaml:"label,omitempty"`
-	ValueCols string `yaml:"value_cols,omitempty"` // "C:Q"
+	FirstRow   int    `yaml:"first_row,omitempty"`
+	LastRow    Row    `yaml:"last_row,omitempty"` // number or "auto"
+	Label      Label  `yaml:"label,omitempty"`
+	ValueCols  string `yaml:"value_cols,omitempty"`  // "C:Q"
+	SkipHidden bool   `yaml:"skip_hidden,omitempty"` // hidden rows and columns are left out
 }
 
 // Label: where code and text are.
@@ -415,7 +416,7 @@ func (c *Config) LayoutOverrides() (layout.Overrides, error) {
 	ov := layout.Overrides{
 		HeaderRow: c.Header.EntityCodeRow, NameRow: c.Header.EntityNameRow,
 		FirstRow: c.Data.FirstRow, LastRow: int(c.Data.LastRow),
-		Mode: layout.LabelMode(c.Data.Label.Mode), Skip: c.Columns.Skip,
+		Mode: layout.LabelMode(c.Data.Label.Mode), Skip: c.Columns.Skip, SkipHidden: c.Data.SkipHidden,
 	}
 	if c.Data.Label.CodeCol != "" {
 		ov.CodeCol = colNumber(c.Data.Label.CodeCol)
@@ -463,6 +464,7 @@ func (c *Config) HierarchyOptions() (hierarchy.Options, error) {
 	if h.GrandTotal != nil {
 		o.GrandTotal = *h.GrandTotal
 	}
+	o.SkipHidden = c.Data.SkipHidden
 	if h.CodeRegex != "" {
 		p, err := hierarchy.NewCodePattern(h.CodeRegex)
 		if err != nil {

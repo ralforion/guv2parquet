@@ -45,6 +45,10 @@ func (t *Tree) analyzeFormulas(sh *excel.Sheet, l *layout.Layout) {
 			byRow[n.FooterRow] = n // formulas referencing a footer mean its section
 		}
 	}
+	hidden := map[int]bool{}
+	for _, r := range t.SkippedRows {
+		hidden[r] = true
+	}
 	for _, n := range t.Nodes {
 		row := n.ValueRow()
 		if row == 0 {
@@ -58,14 +62,14 @@ func (t *Tree) analyzeFormulas(sh *excel.Sheet, l *layout.Layout) {
 			if !c.IsFormula() {
 				continue
 			}
-			n.Formulas = append(n.Formulas, classify(n, c, byRow))
+			n.Formulas = append(n.Formulas, classify(n, c, byRow, hidden))
 		}
 		t.applyFormulaClass(n)
 	}
 }
 
 // classify analyses one formula cell of node n.
-func classify(n *Node, c excel.Cell, byRow map[int]*Node) CellFormula {
+func classify(n *Node, c excel.Cell, byRow map[int]*Node, hidden map[int]bool) CellFormula {
 	cf := CellFormula{Ref: c.Ref, Col: c.Col, Text: c.Formula, Class: ClassOther}
 	terms, err := ParseFormula(c.Formula)
 	if err != nil {
@@ -83,6 +87,9 @@ func classify(n *Node, c excel.Cell, byRow map[int]*Node) CellFormula {
 			return cf
 		case ref == n:
 			cf.Problem = "references its own row"
+			return cf
+		case ref == nil && hidden[term.Row]:
+			cf.Problem = fmt.Sprintf("references hidden row %d, which skip_hidden leaves out", term.Row)
 			return cf
 		case ref == nil && term.FromRange:
 			continue // empty or unlabelled row inside a SUM range
