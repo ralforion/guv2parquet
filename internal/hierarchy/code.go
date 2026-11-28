@@ -1,6 +1,7 @@
 package hierarchy
 
 import (
+	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
@@ -227,4 +228,68 @@ func counts(segs []string, value func(string) int) bool {
 
 func lastSegment(code string) string {
 	return code[strings.LastIndex(code, ".")+1:]
+}
+
+// CodePattern is a custom code regex (config hierarchy.code_regex) that
+// replaces the built-in code parser. It is matched against the whole label
+// ("code text"; in split mode code cell + " " + text cell): the capture
+// groups are the code segments, the group named "text" (else the last group)
+// is the text. Empty segment groups are dropped.
+type CodePattern struct {
+	re   *regexp.Regexp
+	text int // index of the text group
+}
+
+// NewCodePattern compiles expr; it needs a text group and at least one
+// segment group.
+func NewCodePattern(expr string) (*CodePattern, error) {
+	re, err := regexp.Compile(expr)
+	if err != nil {
+		return nil, err
+	}
+	text := re.SubexpIndex("text")
+	if text < 0 {
+		text = re.NumSubexp()
+	}
+	if re.NumSubexp() < 2 || text == 0 {
+		return nil, fmt.Errorf("code_regex %q needs at least one code segment group and a text group (the last one, or named text)", expr)
+	}
+	return &CodePattern{re: re, text: text}, nil
+}
+
+// String returns the expression.
+func (p *CodePattern) String() string { return p.re.String() }
+
+// Parse splits a label into code and text; ok is false when the label does
+// not match (an unnumbered row with the whole label as text).
+func (p *CodePattern) Parse(label string) (Code, string, bool) {
+	label = collapseSpace(label)
+	idx := p.re.FindStringSubmatchIndex(label)
+	if idx == nil {
+		return Code{}, label, false
+	}
+	var c Code
+	for g := 1; g <= p.re.NumSubexp(); g++ {
+		if g == p.text || idx[2*g] < 0 || idx[2*g] == idx[2*g+1] {
+			continue
+		}
+		seg := label[idx[2*g]:idx[2*g+1]]
+		k, ok := segKind(seg)
+		if !ok {
+			k = SegNumber // custom segment ("A1"): neutral, never ambiguous
+		}
+		c.Segments, c.Kinds = append(c.Segments, seg), append(c.Kinds, k)
+	}
+	if len(c.Segments) == 0 {
+		return Code{}, label, false
+	}
+	text := ""
+	if ts := idx[2*p.text]; ts >= 0 {
+		text = collapseSpace(label[ts:idx[2*p.text+1]])
+		c.Raw = strings.TrimSpace(label[idx[0]:ts]) // keeps a trailing dot: "1." → label "1. Text"
+	}
+	if c.Raw == "" {
+		c.Raw = c.String()
+	}
+	return c, text, true
 }

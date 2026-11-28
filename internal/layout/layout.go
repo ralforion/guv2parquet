@@ -49,6 +49,15 @@ type Layout struct {
 	CodeCol      int
 	TextCol      int // == CodeCol in combined mode
 	ValueCols    []ValueColumn
+
+	codes func(string) (bool, bool) // code test; nil = looksLikeCode
+}
+
+func (l *Layout) looksLikeCode(s string) (codeOnly, codeText bool) {
+	if l.codes != nil {
+		return l.codes(s)
+	}
+	return looksLikeCode(s)
 }
 
 // Detection errors.
@@ -151,6 +160,9 @@ type Overrides struct {
 	Skip               []string  // header texts of columns to ignore (case-insensitive)
 	Types              []TypeRule
 	Expect             []ExpectedHeader // contract: a changed export fails instead of being read differently
+	// Codes replaces the built-in code test (config code_regex): code alone,
+	// or code followed by text. nil = built-in shapes.
+	Codes func(label string) (codeOnly, codeText bool)
 }
 
 // Detect finds the header row, label columns, value columns and data rows.
@@ -158,7 +170,7 @@ func Detect(s *excel.Sheet) (*Layout, error) { return DetectWith(s, Overrides{})
 
 // DetectWith detects the layout, using ov wherever it is set.
 func DetectWith(s *excel.Sheet, ov Overrides) (*Layout, error) {
-	l := &Layout{Sheet: s.Name}
+	l := &Layout{Sheet: s.Name, codes: ov.Codes}
 	fail := func(err error) (*Layout, error) { return nil, fmt.Errorf("sheet %q: %w", s.Name, err) }
 	if ov.CodeCol > 0 {
 		l.CodeCol, l.TextCol = ov.CodeCol, ov.TextCol
@@ -220,7 +232,7 @@ func (l *Layout) detectLabels(s *excel.Sheet) error {
 			if c.Kind != excel.KindString {
 				continue
 			}
-			o, t := looksLikeCode(c.Value)
+			o, t := l.looksLikeCode(c.Value)
 			if o {
 				only++
 			}
@@ -245,7 +257,7 @@ func (l *Layout) detectLabels(s *excel.Sheet) error {
 	for col := best + 1; col <= s.MaxCol; col++ {
 		n := 0
 		for row := 1; row <= s.MaxRow; row++ {
-			if o, _ := looksLikeCode(s.Cell(row, best).Value); o && s.Cell(row, col).Kind == excel.KindString {
+			if o, _ := l.looksLikeCode(s.Cell(row, best).Value); o && s.Cell(row, col).Kind == excel.KindString {
 				n++
 			}
 		}
@@ -266,7 +278,7 @@ func (l *Layout) isCodeRow(s *excel.Sheet, row int) bool {
 	if c.Kind != excel.KindString {
 		return false
 	}
-	o, t := looksLikeCode(c.Value)
+	o, t := l.looksLikeCode(c.Value)
 	return o || t
 }
 

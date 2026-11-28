@@ -207,7 +207,7 @@ manual_detection:
   comments: true                      # a cell comment marks the cell as manual
 ```
 
-Implemented (`internal/config`, decoded strictly — unknown keys are errors): all keys above except `hierarchy.code_regex` (codes are parsed per §9.1) and `data.skip_hidden` (§4.4), plus:
+Implemented (`internal/config`, decoded strictly — unknown keys are errors): all keys above except `data.skip_hidden` (§4.4), plus:
 
 ```yaml
 columns:
@@ -226,7 +226,7 @@ validation:
   net_zero_regex: '(?i)umlage|allocation'   # "" switches the net-zero check off
 ```
 
-`calc_total_definitions` are decisive (`calc_source = config`): a numbered level-1 row named there becomes a calc total, components reference level-1 rows by code (`+4`) or name/label (`+Rohergebnis`, `+3. Gesamtleistung`). An empty regex (`skip_rows_regex: ""`, `footer_regex: ""`) switches that detection off. `--sheet` wins over `sheet`/`sheet_index`.
+`hierarchy.code_regex` replaces the built-in code parser (§9.1): it is matched against the whole label (split mode: code cell + " " + text cell); its capture groups are the code segments (empty ones dropped, joined with `.` for `lvlN_code`), the group named `text` — else the last group — is the text; everything before the text is the raw code in the label (the example above keeps `1.` → `1. Umsatzerloese`, reproducing the built-in parser). It also drives layout detection, so non-standard codes (`K10-1`) need no `code_col`. `calc_total_definitions` are decisive (`calc_source = config`): a numbered level-1 row named there becomes a calc total, components reference level-1 rows by code (`+4`) or name/label (`+Rohergebnis`, `+3. Gesamtleistung`). An empty regex (`skip_rows_regex: ""`, `footer_regex: ""`) switches that detection off. `--sheet` wins over `sheet`/`sheet_index`.
 
 ### 4.2 Hierarchy building
 

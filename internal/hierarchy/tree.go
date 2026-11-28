@@ -45,6 +45,7 @@ type Options struct {
 	GrandTotal  string   // name of the unnumbered grand total row ("" = none)
 	Unnumbered  UnnumberedPolicy
 	Thereof     *regexp.Regexp     // unnumbered rows whose text matches become thereof nodes; nil = off
+	Codes       *CodePattern       // custom code parser (config code_regex); nil = built-in (PLAN §9.1)
 	Footer      FooterOptions      // totals at the end of a section (PLAN §4.3)
 	ValueSearch ValueSearchOptions // calc-total definitions from values (PLAN §4.5 step 3)
 	// CalcDefinitions are configured calc-total definitions (config
@@ -348,6 +349,9 @@ func (b *builder) addThereof(r Row, name string) {
 // mode in one ("2.1 Text"). A split-mode code cell holding text is treated as
 // an unnumbered label.
 func (b *builder) parse(r Row) (Code, string, bool) {
+	if b.opts.Codes != nil {
+		return b.opts.Codes.Parse(strings.TrimSpace(r.Code + " " + r.Text))
+	}
 	text := collapseSpace(r.Text)
 	if c, ok := ParseCode(r.Code); ok {
 		return c, text, true

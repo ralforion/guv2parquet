@@ -171,3 +171,33 @@ func TestConfigErrorsInCommands(t *testing.T) {
 		t.Errorf("write-config into a directory: %v", err)
 	}
 }
+
+func TestConvertWithCodeRegex(t *testing.T) {
+	in := writeWorkbook(t, [][]any{
+		{"Position", "C100 Alpha", "C200 Beta"},
+		{"K10 Umsatz", 100, 50},
+		{"K10-1 Inland", 60, 30},
+		{"K10-2 Ausland", 40, 20},
+		{"K20 Material", -30, -20},
+	})
+	// K codes are no built-in code shape; code_regex also drives the layout detection
+	cfg := writeFile(t, "codes.yaml", "hierarchy:\n  code_regex: '^(K\\d+)(?:-(\\d+))?\\s+(.+)$'\n")
+	out := filepath.Join(t.TempDir(), "k.parquet")
+	if _, _, err := runCLI(t, "convert", "--in", in, "--out", out); err == nil {
+		t.Error("without config the K codes are not found (want an error)")
+	}
+	stdout, stderr, err := runCLI(t, "convert", "--in", in, "--config", cfg, "--out", out)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, stderr)
+	}
+	if !strings.Contains(stdout, "8 records (8 value") || !strings.Contains(stdout, "validation: 0 errors, 0 warnings") {
+		t.Errorf("stdout = %q", stdout)
+	}
+	recs, err := parquet.ReadFile[model.Record](out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := recs[2]; *r.Lvl1 != "K10 Umsatz" || *r.Lvl2 != "K10-1 Inland" || *r.Lvl2Code != "K10.1" || r.GroupingID != 0 {
+		t.Errorf("K10-1 record = lvl1 %s lvl2 %s code %s grouping %d", *r.Lvl1, *r.Lvl2, *r.Lvl2Code, r.GroupingID)
+	}
+}

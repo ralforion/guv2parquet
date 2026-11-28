@@ -75,6 +75,7 @@ type Expect struct {
 // Hierarchy: positions, calc totals, footers, "davon" rows.
 type Hierarchy struct {
 	MaxLevels            int           `yaml:"max_levels,omitempty"`
+	CodeRegex            string        `yaml:"code_regex,omitempty"` // custom code parser; groups = segments, last/named "text" = text
 	CalcTotals           []string      `yaml:"calc_totals,omitempty"`
 	GrandTotal           *string       `yaml:"grand_total,omitempty"`
 	Unnumbered           string        `yaml:"unnumbered,omitempty"` // calc_total | skip | error
@@ -311,6 +312,11 @@ func (c *Config) Validate() error {
 		bad("hierarchy.max_levels: only %d is supported", hierarchy.MaxLevels)
 	}
 	oneOf("hierarchy.unnumbered", c.Hierarchy.Unnumbered, "calc_total", "skip", "warn+skip", "error")
+	if c.Hierarchy.CodeRegex != "" {
+		if _, err := hierarchy.NewCodePattern(c.Hierarchy.CodeRegex); err != nil {
+			bad("hierarchy.code_regex: %v", err)
+		}
+	}
 	re("hierarchy.skip_rows_regex", c.Hierarchy.SkipRowsRegex)
 	st := c.Hierarchy.SectionTotals
 	oneOf("hierarchy.section_totals.position", st.Position, "auto", "header", "footer")
@@ -434,6 +440,16 @@ func (c *Config) LayoutOverrides() (layout.Overrides, error) {
 	for _, e := range c.Columns.Expect {
 		ov.Expect = append(ov.Expect, layout.ExpectedHeader{Col: colNumber(e.Col), Header: e.Header, Type: layout.ColumnType(e.Type)})
 	}
+	if c.Hierarchy.CodeRegex != "" { // the custom codes also drive layout detection
+		p, err := hierarchy.NewCodePattern(c.Hierarchy.CodeRegex)
+		if err != nil {
+			return ov, fmt.Errorf("%w: hierarchy.code_regex: %v", ErrInvalid, err)
+		}
+		ov.Codes = func(label string) (bool, bool) {
+			_, text, ok := p.Parse(label)
+			return ok && text == "", ok && text != ""
+		}
+	}
 	return ov, nil
 }
 
@@ -446,6 +462,13 @@ func (c *Config) HierarchyOptions() (hierarchy.Options, error) {
 	}
 	if h.GrandTotal != nil {
 		o.GrandTotal = *h.GrandTotal
+	}
+	if h.CodeRegex != "" {
+		p, err := hierarchy.NewCodePattern(h.CodeRegex)
+		if err != nil {
+			return o, fmt.Errorf("%w: hierarchy.code_regex: %v", ErrInvalid, err)
+		}
+		o.Codes = p
 	}
 	switch h.Unnumbered {
 	case "calc_total":

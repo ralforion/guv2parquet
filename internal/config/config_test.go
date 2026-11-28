@@ -146,6 +146,8 @@ func TestParseErrors(t *testing.T) {
 		{"columns:\n  types: [a]", "must be a mapping"},
 		{"columns:\n  expect:\n    - {col: '1', header: x}", `"1" is no column letter`},
 		{"hierarchy:\n  max_levels: 5", "only 4 is supported"},
+		{"hierarchy:\n  code_regex: '^(.+)$'", "needs at least one code segment group"},
+		{"hierarchy:\n  code_regex: '('", "hierarchy.code_regex"},
 		{"hierarchy:\n  unnumbered: maybe", "hierarchy.unnumbered"},
 		{"hierarchy:\n  section_totals:\n    style_only: sometimes", "style_only"},
 		{"hierarchy:\n  section_totals:\n    footer_regex: '('", "footer_regex"},
@@ -169,6 +171,23 @@ func TestParseErrors(t *testing.T) {
 	}
 	if _, err := Load(filepath.Join(t.TempDir(), "missing.yaml")); err == nil || !strings.Contains(err.Error(), "read config") {
 		t.Errorf("missing file: %v", err)
+	}
+}
+
+func TestCodeRegexOption(t *testing.T) {
+	c, err := Parse([]byte("hierarchy:\n  code_regex: '^(K\\d+)(?:-(\\d+))?\\s+(.+)$'\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := c.HierarchyOptions()
+	if err != nil || h.Codes == nil {
+		t.Fatalf("Codes = %v, %v", h.Codes, err)
+	}
+	if code, text, ok := h.Codes.Parse("K10-2 Ausland"); !ok || code.String() != "K10.2" || text != "Ausland" {
+		t.Errorf("Parse = %q %q %v", code, text, ok)
+	}
+	if h, _ := (&Config{}).HierarchyOptions(); h.Codes != nil {
+		t.Error("no code_regex: built-in parser")
 	}
 }
 
