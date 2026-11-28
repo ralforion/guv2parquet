@@ -190,6 +190,8 @@ header: {entity_code_row: 1, entity_name_row: 2}
 data:
   first_row: 2
   last_row: auto                # or a row number
+  last_row_marker: '(?i)^quelle'   # auto: a footnote label ends the data area
+  empty_rows_end: 3             # auto: this many empty rows end the data area
   label: {mode: split, code_col: A, text_col: B}
   value_cols: "C:H"
   skip_hidden: false            # true: hidden rows/columns are left out

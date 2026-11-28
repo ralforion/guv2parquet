@@ -50,6 +50,10 @@ type Data struct {
 	Label      Label  `yaml:"label,omitempty"`
 	ValueCols  string `yaml:"value_cols,omitempty"`  // "C:Q"
 	SkipHidden bool   `yaml:"skip_hidden,omitempty"` // hidden rows and columns are left out
+	// last_row: auto ends the data area after empty_rows_end empty rows
+	// (default 3) or before a label matching last_row_marker ("^Quelle").
+	LastRowMarker string `yaml:"last_row_marker,omitempty"`
+	EmptyRowsEnd  int    `yaml:"empty_rows_end,omitempty"`
 }
 
 // Label: where code and text are.
@@ -287,6 +291,13 @@ func (c *Config) Validate() error {
 	if c.Data.LastRow > 0 && c.Data.FirstRow > 0 && int(c.Data.LastRow) < c.Data.FirstRow {
 		bad("data.last_row %d is before data.first_row %d", c.Data.LastRow, c.Data.FirstRow)
 	}
+	if c.Data.LastRow > 0 && (c.Data.LastRowMarker != "" || c.Data.EmptyRowsEnd != 0) {
+		bad("data.last_row_marker / data.empty_rows_end only apply with last_row: auto")
+	}
+	re("data.last_row_marker", &c.Data.LastRowMarker)
+	if c.Data.EmptyRowsEnd < 0 {
+		bad("data.empty_rows_end: must be >= 1")
+	}
 	oneOf("data.label.mode", c.Data.Label.Mode, "combined", "split")
 	col("data.label.code_col", c.Data.Label.CodeCol)
 	col("data.label.text_col", c.Data.Label.TextCol)
@@ -417,6 +428,14 @@ func (c *Config) LayoutOverrides() (layout.Overrides, error) {
 		HeaderRow: c.Header.EntityCodeRow, NameRow: c.Header.EntityNameRow,
 		FirstRow: c.Data.FirstRow, LastRow: int(c.Data.LastRow),
 		Mode: layout.LabelMode(c.Data.Label.Mode), Skip: c.Columns.Skip, SkipHidden: c.Data.SkipHidden,
+		EmptyRowsEnd: c.Data.EmptyRowsEnd,
+	}
+	if c.Data.LastRowMarker != "" {
+		re, err := regexp.Compile(c.Data.LastRowMarker)
+		if err != nil {
+			return ov, fmt.Errorf("%w: data.last_row_marker: %v", ErrInvalid, err)
+		}
+		ov.LastRowMarker = re
 	}
 	if c.Data.Label.CodeCol != "" {
 		ov.CodeCol = colNumber(c.Data.Label.CodeCol)

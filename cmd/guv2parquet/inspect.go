@@ -95,7 +95,7 @@ func printInspect(out io.Writer, path string, sheets []string, sh *excel.Sheet, 
 	} else {
 		p("Labels:\tcombined, column %s\n", colName(l.CodeCol))
 	}
-	p("Data rows:\t%d-%d (%d rows)\n", l.FirstDataRow, l.LastDataRow, l.LastDataRow-l.FirstDataRow+1)
+	p("Data rows:\t%d-%d (%d rows, ended by %s)\n", l.FirstDataRow, l.LastDataRow, l.LastDataRow-l.FirstDataRow+1, l.EndedBy)
 	if h := hiddenSummary(sh, l, skipHidden); h != "" {
 		p("Hidden:\t%s\n", h)
 	}

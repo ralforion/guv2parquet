@@ -137,6 +137,10 @@ func TestParseErrors(t *testing.T) {
 		{"sheet: GuV\nsheet_index: 1", "mutually exclusive"},
 		{"data:\n  last_row: soon", "last_row must be a row number or auto"},
 		{"data:\n  first_row: 10\n  last_row: 5", "before data.first_row"},
+		{"data:\n  last_row: 20\n  last_row_marker: '^Quelle'", "only apply with last_row: auto"},
+		{"data:\n  last_row: 20\n  empty_rows_end: 2", "only apply with last_row: auto"},
+		{"data:\n  last_row_marker: '['", "data.last_row_marker"},
+		{"data:\n  empty_rows_end: -1", "must be >= 1"},
 		{"data:\n  label:\n    mode: both", `"both" is not one of combined, split`},
 		{"data:\n  label:\n    code_col: A1", `"A1" is no column letter`},
 		{"data:\n  label:\n    text_col: B", "text_col needs data.label.code_col"},
@@ -205,6 +209,17 @@ func TestSkipHiddenOption(t *testing.T) {
 	h, _ = (&Config{}).HierarchyOptions()
 	if ov.SkipHidden || h.SkipHidden {
 		t.Error("default must include hidden rows and columns")
+	}
+}
+
+func TestDataEndOptions(t *testing.T) {
+	c, err := Parse([]byte("data:\n  last_row: auto\n  last_row_marker: '(?i)^quelle'\n  empty_rows_end: 5\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ov, err := c.LayoutOverrides()
+	if err != nil || ov.LastRowMarker == nil || !ov.LastRowMarker.MatchString("Quelle: SAP") || ov.EmptyRowsEnd != 5 || ov.LastRow != 0 {
+		t.Errorf("overrides = %+v, %v", ov, err)
 	}
 }
 

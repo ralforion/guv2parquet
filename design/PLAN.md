@@ -207,7 +207,7 @@ manual_detection:
   comments: true                      # a cell comment marks the cell as manual
 ```
 
-Implemented (`internal/config`, decoded strictly — unknown keys are errors): all keys above, plus `data.skip_hidden` (§4.4) and:
+Implemented (`internal/config`, decoded strictly — unknown keys are errors): all keys above, plus `data.skip_hidden` (§4.4), the two ways `last_row: auto` ends — `data.last_row_marker` (regex on the label cells, e.g. `'(?i)^quelle'`; the marker row is excluded, a marker above the data is ignored) and `data.empty_rows_end` (default 3) — and:
 
 ```yaml
 columns:

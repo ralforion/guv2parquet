@@ -49,7 +49,8 @@ type Layout struct {
 	CodeCol      int
 	TextCol      int // == CodeCol in combined mode
 	ValueCols    []ValueColumn
-	SkippedCols  []int // hidden columns left out because of SkipHidden
+	SkippedCols  []int  // hidden columns left out because of SkipHidden
+	EndedBy      string // what ended the data area: "marker row N", "N empty rows", "end of sheet", "config"
 
 	codes func(string) (bool, bool) // code test; nil = looksLikeCode
 }
@@ -133,8 +134,9 @@ func ClassifyColumn(header string) ColumnType {
 	}
 }
 
-// maxEmptyRun is the number of consecutive empty rows that ends the data area.
-const maxEmptyRun = 3
+// DefaultEmptyRowsEnd is the number of consecutive empty rows that ends the
+// data area (config data.empty_rows_end).
+const DefaultEmptyRowsEnd = 3
 
 // TypeRule assigns a column type to headers matching Pattern (config
 // columns.types); rules are tried in order before the built-in classification.
@@ -162,6 +164,8 @@ type Overrides struct {
 	Types              []TypeRule
 	Expect             []ExpectedHeader // contract: a changed export fails instead of being read differently
 	SkipHidden         bool             // hidden value columns are no value columns (config data.skip_hidden)
+	LastRowMarker      *regexp.Regexp   // a label matching it ends the data area, the row itself excluded (data.last_row_marker)
+	EmptyRowsEnd       int              // consecutive empty rows that end the data area; 0 = DefaultEmptyRowsEnd
 	// Codes replaces the built-in code test (config code_regex): code alone,
 	// or code followed by text. nil = built-in shapes.
 	Codes func(label string) (codeOnly, codeText bool)
@@ -194,12 +198,12 @@ func DetectWith(s *excel.Sheet, ov Overrides) (*Layout, error) {
 	} else if err := l.detectHeader(s); err != nil {
 		return fail(err)
 	}
-	l.detectDataRows(s, ov.FirstRow)
+	l.detectDataRows(s, ov)
 	if ov.FirstRow > 0 {
 		l.FirstDataRow = ov.FirstRow
 	}
 	if ov.LastRow > 0 {
-		l.LastDataRow = ov.LastRow
+		l.LastDataRow, l.EndedBy = ov.LastRow, "config"
 	}
 	if l.FirstDataRow == 0 || l.LastDataRow < l.FirstDataRow {
 		return fail(fmt.Errorf("%w: no data rows below header row %d", ErrNoValueColumns, l.HeaderRow))
@@ -332,13 +336,23 @@ func (l *Layout) rowHasLabel(s *excel.Sheet, row int) bool {
 
 // detectDataRows: data starts at the first row below the header with a code
 // or with label + values, and ends at the last such row before a run of
-// maxEmptyRun empty rows (or the end of the sheet).
-func (l *Layout) detectDataRows(s *excel.Sheet, from int) {
+// EmptyRowsEnd empty rows, before a row whose label matches LastRowMarker
+// (e.g. "Quelle: SAP"), or at the end of the sheet.
+func (l *Layout) detectDataRows(s *excel.Sheet, ov Overrides) {
 	isData := func(row int) bool {
 		return l.isCodeRow(s, row) || (l.rowHasLabel(s, row) && l.rowHasValues(s, row))
 	}
+	limit := ov.EmptyRowsEnd
+	if limit <= 0 {
+		limit = DefaultEmptyRowsEnd
+	}
+	l.EndedBy = "end of sheet"
 	empty := 0
-	for row := max(l.HeaderRow+1, from); row <= s.MaxRow; row++ {
+	for row := max(l.HeaderRow+1, ov.FirstRow); row <= s.MaxRow; row++ {
+		if l.FirstDataRow != 0 && ov.LastRowMarker != nil && l.labelMatches(s, row, ov.LastRowMarker) {
+			l.EndedBy = fmt.Sprintf("marker row %d", row)
+			return
+		}
 		switch {
 		case isData(row):
 			if l.FirstDataRow == 0 {
@@ -350,10 +364,20 @@ func (l *Layout) detectDataRows(s *excel.Sheet, from int) {
 		case l.FirstDataRow != 0:
 			empty = 0 // label without values (e.g. calc total caption): keep scanning
 		}
-		if empty >= maxEmptyRun {
+		if empty >= limit {
+			l.EndedBy = fmt.Sprintf("%d empty rows", limit)
 			return
 		}
 	}
+}
+
+func (l *Layout) labelMatches(s *excel.Sheet, row int, re *regexp.Regexp) bool {
+	for _, col := range []int{l.CodeCol, l.TextCol} {
+		if v := strings.TrimSpace(s.Cell(row, col).Value); v != "" && re.MatchString(v) {
+			return true
+		}
+	}
+	return false
 }
 
 // detectValueCols keeps every column right of the labels whose data rows hold

@@ -3,7 +3,7 @@ Sheets:      GuV (selected), Info
 Used range:  28 rows x 8 columns
 Header row:  1
 Labels:      split, code column A, text column B
-Data rows:   2-28 (27 rows)
+Data rows:   2-28 (27 rows, ended by end of sheet)
 
 Value columns (6):
   COL  TYPE          ENTITY_CODE  ENTITY_NAME      HEADER

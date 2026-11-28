@@ -352,3 +352,43 @@ func TestDetectWithOverrides(t *testing.T) {
 		t.Error("data rows beyond the sheet: want error")
 	}
 }
+
+func TestDataEnd(t *testing.T) {
+	rows := [][]any{
+		{"Pos", "Text", "C100"},
+		{"1", "Umsatz", 10},
+		{"2", "Material", -4},
+		nil,
+		{"3", "Steuern", -1}, // after 1 empty row
+		{"Quelle: SAP FI, Stand 31.10.", nil, nil},
+		{"4", "Anhang", 99}, // after the marker: not data
+	}
+	sh := buildSheet(t, rows)
+	tests := []struct {
+		name        string
+		ov          Overrides
+		first, last int
+		endedBy     string
+	}{
+		{"default: marker text is a label without values, row 7 still data", Overrides{}, 2, 7, "end of sheet"},
+		{"marker ends the data before it", Overrides{LastRowMarker: regexp.MustCompile(`(?i)^quelle`)}, 2, 5, "marker row 6"},
+		{"one empty row ends the data", Overrides{EmptyRowsEnd: 1}, 2, 3, "1 empty rows"},
+		{"fixed last row", Overrides{LastRow: 3}, 2, 3, "config"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l, err := DetectWith(sh, tt.ov)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if l.FirstDataRow != tt.first || l.LastDataRow != tt.last || l.EndedBy != tt.endedBy {
+				t.Errorf("rows %d-%d ended by %q, want %d-%d %q", l.FirstDataRow, l.LastDataRow, l.EndedBy, tt.first, tt.last, tt.endedBy)
+			}
+		})
+	}
+	// a marker before the data starts does not end anything
+	sh2 := buildSheet(t, [][]any{{"Pos", "Text", "C100"}, {"Quelle: SAP"}, {"1", "Umsatz", 10}, {"2", "Material", 5}})
+	if l, err := DetectWith(sh2, Overrides{LastRowMarker: regexp.MustCompile(`^Quelle`)}); err != nil || l.FirstDataRow != 3 || l.LastDataRow != 4 {
+		t.Errorf("marker above the data: %+v, %v", l, err)
+	}
+}

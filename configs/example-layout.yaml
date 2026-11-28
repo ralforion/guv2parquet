@@ -21,6 +21,8 @@ header:
 data:
   first_row: 2
   last_row: auto              # auto = until 3 empty rows / end of sheet; or a row number
+  # last_row_marker: '(?i)^quelle'   # with auto: a label matching this ends the data (row excluded)
+  # empty_rows_end: 3                # with auto: this many empty rows end the data
   label:
     mode: split               # split = code column + text column | combined = "2.1 Text" in one cell
     code_col: A
