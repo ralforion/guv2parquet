@@ -131,6 +131,37 @@ SELECT source_cell, position_code, position_name, entity_code, value
 FROM guv_values WHERE is_manual;
 ```
 
+## DuckDB
+
+[DuckDB](https://duckdb.org) reads the file directly — handy for local analysis, and an independent reader to check what was written. The same views as for Dremio:
+
+```sql
+-- duckdb   (or: duckdb guv.duckdb to keep the views)
+CREATE VIEW guv                  AS SELECT * FROM read_parquet('out/guv.parquet');   -- or 'out/*.parquet'
+CREATE VIEW guv_values           AS SELECT * FROM guv WHERE record_type = 'value';
+CREATE VIEW guv_thereof          AS SELECT * FROM guv WHERE record_type = 'thereof';
+CREATE VIEW guv_calc_definitions AS
+  SELECT lvl1 AS calc_total, comp_seq, comp_type, comp_code, comp_sign, calc_source
+  FROM guv WHERE record_type = 'calc_component';
+
+-- every Dremio query above runs unchanged, e.g. the level-1 rows as a P&L per entity:
+PIVOT (SELECT lvl1, sort_order, entity_code, value FROM guv_values WHERE grouping_id = 7)
+ON entity_code USING sum(value)
+ORDER BY sort_order;
+
+-- types as written: value DECIMAL(38,4), period DATE, load_ts TIMESTAMP WITH TIME ZONE
+DESCRIBE guv;
+```
+
+**Checking a converted file.** `scripts/duckdb-check.sql` verifies any output file independently of guv2parquet's own Parquet library: column types, plausible dates, the NULL rules of each `record_type`, the grouping invariants (0/1, monotonic, flag ⇒ level NULL, bitmask, `grouping_id = 0` ⇔ `is_leaf`), unique keys, and it reports calc totals that deviate from their definition. A failing check exits with code 1:
+
+```bash
+make check-parquet FILE=out/guv.parquet
+# = duckdb -bail -cmd "CREATE VIEW guv AS SELECT * FROM read_parquet('out/guv.parquet')" < scripts/duckdb-check.sql
+```
+
+`go test` also converts the reference workbook and checks the script plus the golden facts through the DuckDB CLI (skipped when `duckdb` is not installed; CI installs DuckDB v1.5.5 and requires it). This independent reader is what caught a mis-encoded DATE column that a write/read round trip with the same library could not see.
+
 ## Validation
 
 Run by `convert` and `validate` (PLAN §6). The report CSV has the columns `severity, check, cell, position, entity, expected, actual, message`, errors first.

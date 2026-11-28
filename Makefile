@@ -2,7 +2,7 @@ BIN     := bin/guv2parquet
 PKG     := ./cmd/guv2parquet
 GOFLAGS ?=
 
-.PHONY: all build test lint fmt tidy clean
+.PHONY: all build test lint fmt tidy clean check-parquet
 
 all: lint test build
 
@@ -24,6 +24,11 @@ lint:
 	else \
 		echo "golangci-lint skipped"; \
 	fi
+
+# Independent check of a converted file with the DuckDB CLI (scripts/duckdb-check.sql).
+FILE ?= out/guv.parquet
+check-parquet:
+	duckdb -bail -cmd "CREATE VIEW guv AS SELECT * FROM read_parquet('$(FILE)')" < scripts/duckdb-check.sql
 
 fmt:
 	gofmt -w .

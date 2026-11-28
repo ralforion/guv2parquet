@@ -20,11 +20,20 @@ jobs:
         run: |
           out="$(gofmt -l .)"
           if [ -n "$out" ]; then echo "gofmt needed:"; echo "$out"; exit 1; fi
+      - name: install DuckDB CLI (independent Parquet reader)
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/duckdb.zip" https://github.com/duckdb/duckdb/releases/download/v1.5.5/duckdb_cli-linux-amd64.zip
+          mkdir -p "$HOME/.local/bin"
+          unzip -q "$RUNNER_TEMP/duckdb.zip" -d "$HOME/.local/bin"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/duckdb" --version
       - name: build
         run: go build ./...
       - name: vet
         run: go vet ./...
       - name: test
+        env:
+          DUCKDB_REQUIRED: "1" # the DuckDB reader test must run, not skip
         run: go test ./...
       - name: golangci-lint
         run: go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 run ./...
@@ -38,3 +47,4 @@ jobs:
         run: |
           CGO_ENABLED=0 go build -o bin/guv2parquet ./cmd/guv2parquet
           ./bin/guv2parquet convert --in testdata/GuV_Beispiel.xlsx --out out/guv.parquet --period 2026-10-31 --strict
+          make check-parquet FILE=out/guv.parquet
