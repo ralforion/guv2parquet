@@ -23,3 +23,4 @@ Go CLI: hierarchical GuV Excel → flat Parquet for Dremio. Spec: `design/PLAN.m
 - `excel.Style.FontColor` of default cells is the resolved theme colour `000000`, not ""; the reference file fills calc-total rows `FFF2CC`, inputs have font `0000FF`.
 - `layout` counts only string cells as position codes (numeric-typed codes would collide with values); test fixtures via `buildSheet(t, [][]any{...})` with `fx{v, f}` for formula cells.
 - `go test ./... -update` fails in packages that don't define `-update` → golden helpers also honour `UPDATE_GOLDEN=1` (see `cmd/guv2parquet/inspect_test.go`).
+- `hierarchy.BuildRows([]Row, opts)` is the testable core of `Build`; in tests `rows("2.1;Text", "EBIT")` makes split (`code;text`) or combined rows from A2 down.
