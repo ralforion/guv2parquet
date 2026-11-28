@@ -47,6 +47,22 @@ type Options struct {
 	Thereof     *regexp.Regexp     // unnumbered rows whose text matches become thereof nodes; nil = off
 	Footer      FooterOptions      // totals at the end of a section (PLAN §4.3)
 	ValueSearch ValueSearchOptions // calc-total definitions from values (PLAN §4.5 step 3)
+	// CalcDefinitions are configured calc-total definitions (config
+	// hierarchy.calc_total_definitions); they win over formulas and value search.
+	CalcDefinitions []ConfigDefinition
+}
+
+// ConfigDefinition defines a calc total from the config: Name is the row's
+// name, label or code; components reference level-1 rows by code or name.
+type ConfigDefinition struct {
+	Name       string
+	Components []ConfigComponent
+}
+
+// ConfigComponent is one signed reference of a ConfigDefinition.
+type ConfigComponent struct {
+	Sign int // +1 / -1
+	Ref  string
 }
 
 // DefaultOptions returns the defaults of PLAN §4.1.
@@ -172,6 +188,9 @@ func Build(sh *excel.Sheet, l *layout.Layout, opts Options) (*Tree, error) {
 		return nil, err
 	}
 	t.analyzeFormulas(sh, l)
+	if err := t.applyConfigDefinitions(opts.CalcDefinitions); err != nil {
+		return nil, err
+	}
 	t.deriveCalcDefinitions()
 	t.searchCalcDefinitions(sh, l, opts.ValueSearch)
 	return t, nil
@@ -202,6 +221,9 @@ func BuildRows(rows []Row, opts Options) (*Tree, error) {
 	}
 	for _, name := range opts.CalcTotals {
 		b.calcTotals[foldName(name)] = true
+	}
+	for _, d := range opts.CalcDefinitions { // a configured definition names a calc total, too
+		b.calcTotals[foldName(d.Name)] = true
 	}
 	if len(rows) == 0 {
 		return nil, ErrNoRows

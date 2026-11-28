@@ -4,49 +4,40 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"path/filepath"
 	"strings"
 	"text/tabwriter"
 
 	"github.com/spf13/cobra"
 
+	"github.com/ralforion/guv2parquet/internal/config"
 	"github.com/ralforion/guv2parquet/internal/excel"
-	"github.com/ralforion/guv2parquet/internal/hierarchy"
 	"github.com/ralforion/guv2parquet/internal/layout"
+	"github.com/ralforion/guv2parquet/internal/writer"
 )
 
 // maxListedIssues caps the cell refs listed per warning line.
 const maxListedIssues = 10
 
 func runInspect(cmd *cobra.Command, o *inspectOptions) error {
-	if o.config != "" {
-		return fmt.Errorf("inspect --config: %w", errNotImplemented)
-	}
-	if o.writeConfig != "" {
-		return fmt.Errorf("inspect --write-config: %w", errNotImplemented)
-	}
 	if o.rows < 0 {
 		return fmt.Errorf("inspect: --rows must be >= 0, got %d", o.rows)
 	}
-	wb, err := excel.Open(o.in)
+	cfg, err := loadConfig(o.config)
 	if err != nil {
 		return err
 	}
-	defer wb.Close()
-	sh, err := wb.ReadSheet(o.sheet)
-	if err != nil {
-		return err
-	}
-	l, err := layout.Detect(sh)
+	p, err := loadLayout(o.in, o.sheet, cfg)
 	if err != nil {
 		return err
 	}
 	var buf bytes.Buffer
-	if err := printInspect(&buf, o.in, wb.SheetNames(), sh, l, o.rows); err != nil {
+	if err := printInspect(&buf, o.in, p.sheets, p.sheet, p.layout, o.rows); err != nil {
 		return err
 	}
-	tree, treeErr := hierarchy.Build(sh, l, hierarchy.DefaultOptions())
+	treeErr := p.buildTree()
 	if treeErr == nil {
-		if err := printHierarchy(&buf, tree, o.rows); err != nil {
+		if err := printHierarchy(&buf, p.tree, o.rows); err != nil {
 			return err
 		}
 	}
@@ -55,7 +46,20 @@ func runInspect(cmd *cobra.Command, o *inspectOptions) error {
 		return err
 	}
 	if treeErr != nil {
-		return fmt.Errorf("hierarchy: %w", treeErr)
+		return treeErr
+	}
+	if o.writeConfig != "" {
+		frozen := config.FromDetected(p.sheet, p.layout, p.tree)
+		data, err := frozen.Marshal(fmt.Sprintf("guv2parquet layout config, written by `inspect --write-config` from %s (sheet %s).\n"+
+			"Review and adjust; with --config it overrides auto-detection and acts as a contract:\n"+
+			"a new export with different column headers fails instead of being read differently.", filepath.Base(o.in), p.sheet.Name))
+		if err != nil {
+			return err
+		}
+		if err := writer.WriteFileAtomic(o.writeConfig, func(w io.Writer) error { _, err := w.Write(data); return err }); err != nil {
+			return fmt.Errorf("inspect --write-config: %w", err)
+		}
+		fmt.Fprintf(cmd.OutOrStdout(), "\nwrote %s\n", o.writeConfig)
 	}
 	return nil
 }

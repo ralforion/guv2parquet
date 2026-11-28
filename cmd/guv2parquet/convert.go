@@ -12,6 +12,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/ralforion/guv2parquet/internal/config"
 	"github.com/ralforion/guv2parquet/internal/flatten"
 	"github.com/ralforion/guv2parquet/internal/model"
 	"github.com/ralforion/guv2parquet/internal/validate"
@@ -34,15 +35,22 @@ type analysis struct {
 }
 
 // analyze runs the whole pipeline except writing, logs every finding on
-// stderr and writes the report CSV if requested.
-func analyze(cmd *cobra.Command, in, sheet, report string, meta flatten.Meta) (*analysis, error) {
-	p, err := loadAndParse(in, sheet)
+// stderr and writes the report CSV if requested. The config supplies the
+// layout, hierarchy, value, manual-detection, validation and meta options.
+func analyze(cmd *cobra.Command, in, sheet, report string, cfg *config.Config, meta flatten.Meta) (*analysis, error) {
+	p, err := loadAndParse(in, sheet, cfg)
+	if err != nil {
+		return nil, err
+	}
+	vopts, err := cfg.ValidateOptions()
 	if err != nil {
 		return nil, err
 	}
 	meta.SourceFile, meta.SourceSheet = filepath.Base(in), p.sheet.Name
+	meta.Values, meta.Manual = cfg.ValueOptions(), cfg.ManualOptions()
+	meta.UnitFactor, meta.Currency = cfg.Meta.UnitFactor, cfg.Meta.Currency
 	res := flatten.Flatten(p.sheet, p.layout, p.tree, meta)
-	rep := validate.Validate(validate.Input{Layout: p.layout, Tree: p.tree, Records: res.Records, Issues: res.Issues}, validate.DefaultOptions())
+	rep := validate.Validate(validate.Input{Layout: p.layout, Tree: p.tree, Records: res.Records, Issues: res.Issues}, vopts)
 	logFindings(slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), nil)), rep)
 	if report != "" {
 		if err := writer.WriteFileAtomic(report, func(w io.Writer) error { return validate.WriteReportCSV(w, rep) }); err != nil {
@@ -77,13 +85,15 @@ func strictError(rep *validate.Report) error {
 }
 
 func runConvert(cmd *cobra.Command, o *convertOptions) error {
-	switch {
-	case o.config != "":
-		return fmt.Errorf("convert --config: %w", errNotImplemented)
-	case !scenarioRe.MatchString(o.scenario):
+	if !scenarioRe.MatchString(o.scenario) {
 		return fmt.Errorf("convert: invalid --scenario %q (letters, digits, _ and - only, e.g. ACT, PLAN, FC)", o.scenario)
 	}
-	var period *time.Time
+	cfg, err := loadConfig(o.config)
+	if err != nil {
+		return err
+	}
+	// --period / --scenario win over meta.period / meta.scenario of the config
+	period := cfg.Period()
 	if o.period != "" {
 		p, err := time.Parse(time.DateOnly, o.period)
 		if err != nil {
@@ -91,9 +101,11 @@ func runConvert(cmd *cobra.Command, o *convertOptions) error {
 		}
 		period = &p
 	}
-	a, err := analyze(cmd, o.in, o.sheet, o.report, flatten.Meta{
-		Period: period, Scenario: o.scenario, LoadTS: now(), Values: flatten.DefaultValueOptions(), Manual: flatten.DefaultManualOptions(),
-	})
+	scenario := o.scenario
+	if !cmd.Flags().Changed("scenario") && cfg.Meta.Scenario != "" {
+		scenario = cfg.Meta.Scenario
+	}
+	a, err := analyze(cmd, o.in, o.sheet, o.report, cfg, flatten.Meta{Period: period, Scenario: scenario, LoadTS: now()})
 	if err != nil {
 		return err
 	}
@@ -128,10 +140,15 @@ func runConvert(cmd *cobra.Command, o *convertOptions) error {
 
 // runValidate runs the pipeline and the checks without writing output.
 func runValidate(cmd *cobra.Command, o *validateOptions) error {
-	if o.config != "" {
-		return fmt.Errorf("validate --config: %w", errNotImplemented)
+	cfg, err := loadConfig(o.config)
+	if err != nil {
+		return err
 	}
-	a, err := analyze(cmd, o.in, o.sheet, o.report, flatten.Meta{Scenario: "ACT", LoadTS: now(), Values: flatten.DefaultValueOptions(), Manual: flatten.DefaultManualOptions()})
+	scenario := "ACT"
+	if cfg.Meta.Scenario != "" {
+		scenario = cfg.Meta.Scenario
+	}
+	a, err := analyze(cmd, o.in, o.sheet, o.report, cfg, flatten.Meta{Period: cfg.Period(), Scenario: scenario, LoadTS: now()})
 	if err != nil {
 		return err
 	}

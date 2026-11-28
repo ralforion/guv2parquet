@@ -1,15 +1,11 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"io"
 
 	"github.com/spf13/cobra"
 )
-
-// errNotImplemented is returned by commands whose pipeline is not built yet.
-var errNotImplemented = errors.New("not implemented")
 
 // commonOptions are the flags shared by all commands that read a workbook.
 type commonOptions struct {

@@ -204,7 +204,29 @@ meta:
 manual_detection:
   fill_colors: ["FFFF00", "FFC000"]   # cells highlighted as manual
   hardcoded_in_formula_rows: true
+  comments: true                      # a cell comment marks the cell as manual
 ```
+
+Implemented (`internal/config`, decoded strictly — unknown keys are errors): all keys above except `hierarchy.code_regex` (codes are parsed per §9.1) and `data.skip_hidden` (§4.4), plus:
+
+```yaml
+columns:
+  expect:                       # contract written by inspect --write-config: header (and type) per value column
+    - {col: C, header: "BU 1 Industrie (PC 1000)", type: entity}
+hierarchy:
+  unnumbered: calc_total        # calc_total | skip (= warn+skip) | error  (§4.2 step 5)
+meta:
+  period: 2026-10-31            # --period wins
+  scenario: ACT                 # --scenario wins
+values:
+  dash_as_zero: false           # "-" → 0 instead of NULL (§4.4)
+  locale: de                    # de: 1.234 = 1234 | en: 1,234 = 1234 (numbers stored as text)
+validation:
+  tolerance: "0.5"              # rollup / column-total / calc-total checks (§6)
+  net_zero_regex: '(?i)umlage|allocation'   # "" switches the net-zero check off
+```
+
+`calc_total_definitions` are decisive (`calc_source = config`): a numbered level-1 row named there becomes a calc total, components reference level-1 rows by code (`+4`) or name/label (`+Rohergebnis`, `+3. Gesamtleistung`). An empty regex (`skip_rows_regex: ""`, `footer_regex: ""`) switches that detection off. `--sheet` wins over `sheet`/`sheet_index`.
 
 ### 4.2 Hierarchy building
 

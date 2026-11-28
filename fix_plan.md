@@ -39,8 +39,11 @@ Ordered task list for the Ralph loop. One item per iteration. `[ ]` open, `[x]` 
 - [x] `is_manual` detection (constant among formulas, fill colour, comment) with synthetic fixture
 
 ## M7 Polish
-- [ ] Optional YAML config (PLAN §4.1): load, override auto-detection; `inspect --write-config`; wire `--config` into inspect/convert/validate (inspect returns "not implemented" for both flags until then)
+- [x] Optional YAML config (PLAN §4.1): load, override auto-detection; `inspect --write-config`; wire `--config` into inspect/convert/validate
+- [ ] `hierarchy.code_regex` (PLAN §4.1, §9.1): custom code pattern — groups = code segments, last group = text; replaces the built-in code parser when set
+- [ ] `data.skip_hidden` (PLAN §4.4): hidden rows / columns are skipped (default: included)
 - [ ] README with usage + Dremio views/queries from PLAN §8 (incl. `guv_thereof`)
 
 ## Open questions
+- JSON Schema for the config (PLAN §4.1 mentions `github.com/invopop/jsonschema`, M7): adding that library needs your OK — or skip it?
 Decided 2026-11-28 (see PLAN §9): value DECIMAL(38,4) · "davon" rows kept as `record_type = thereof` · Roman/letter codes supported · one sheet per run.

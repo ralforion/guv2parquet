@@ -53,6 +53,7 @@ type Layout struct {
 
 // Detection errors.
 var (
+	ErrContract       = errors.New("sheet does not match the config")
 	ErrNoCodeColumn   = errors.New("no column with position codes found")
 	ErrNoHeaderRow    = errors.New("no header row found above the first position code")
 	ErrNoValueColumns = errors.New("no value columns found")
@@ -125,20 +126,88 @@ func ClassifyColumn(header string) ColumnType {
 // maxEmptyRun is the number of consecutive empty rows that ends the data area.
 const maxEmptyRun = 3
 
+// TypeRule assigns a column type to headers matching Pattern (config
+// columns.types); rules are tried in order before the built-in classification.
+type TypeRule struct {
+	Pattern *regexp.Regexp
+	Type    ColumnType
+}
+
+// ExpectedHeader is a contract entry: the header text the column must have,
+// and optionally its fixed column type.
+type ExpectedHeader struct {
+	Col    int
+	Header string
+	Type   ColumnType // "" = classify
+}
+
+// Overrides replace detection steps (PLAN §4.1); zero fields are detected.
+type Overrides struct {
+	HeaderRow, NameRow int       // header row with the entity codes; optional row with entity names
+	FirstRow, LastRow  int       // data rows
+	Mode               LabelMode // "" = detect / derived from the columns
+	CodeCol, TextCol   int       // label columns (TextCol 0 = CodeCol)
+	FromCol, ToCol     int       // value column range; every column in it is a value column
+	Skip               []string  // header texts of columns to ignore (case-insensitive)
+	Types              []TypeRule
+	Expect             []ExpectedHeader // contract: a changed export fails instead of being read differently
+}
+
 // Detect finds the header row, label columns, value columns and data rows.
-func Detect(s *excel.Sheet) (*Layout, error) {
+func Detect(s *excel.Sheet) (*Layout, error) { return DetectWith(s, Overrides{}) }
+
+// DetectWith detects the layout, using ov wherever it is set.
+func DetectWith(s *excel.Sheet, ov Overrides) (*Layout, error) {
 	l := &Layout{Sheet: s.Name}
-	if err := l.detectLabels(s); err != nil {
-		return nil, fmt.Errorf("sheet %q: %w", s.Name, err)
+	fail := func(err error) (*Layout, error) { return nil, fmt.Errorf("sheet %q: %w", s.Name, err) }
+	if ov.CodeCol > 0 {
+		l.CodeCol, l.TextCol = ov.CodeCol, ov.TextCol
+		if l.TextCol == 0 {
+			l.TextCol = l.CodeCol
+		}
+		l.LabelMode = Combined
+		if l.TextCol != l.CodeCol {
+			l.LabelMode = Split
+		}
+	} else if err := l.detectLabels(s); err != nil {
+		return fail(err)
 	}
-	if err := l.detectHeader(s); err != nil {
-		return nil, fmt.Errorf("sheet %q: %w", s.Name, err)
+	if ov.Mode != "" {
+		l.LabelMode = ov.Mode
 	}
-	l.detectDataRows(s)
-	if err := l.detectValueCols(s); err != nil {
-		return nil, fmt.Errorf("sheet %q: %w", s.Name, err)
+	if ov.HeaderRow > 0 {
+		l.HeaderRow = ov.HeaderRow
+	} else if err := l.detectHeader(s); err != nil {
+		return fail(err)
+	}
+	l.detectDataRows(s, ov.FirstRow)
+	if ov.FirstRow > 0 {
+		l.FirstDataRow = ov.FirstRow
+	}
+	if ov.LastRow > 0 {
+		l.LastDataRow = ov.LastRow
+	}
+	if l.FirstDataRow == 0 || l.LastDataRow < l.FirstDataRow {
+		return fail(fmt.Errorf("%w: no data rows below header row %d", ErrNoValueColumns, l.HeaderRow))
+	}
+	if err := l.detectValueCols(s, ov); err != nil {
+		return fail(err)
+	}
+	for _, e := range ov.Expect {
+		got := strings.Join(strings.Fields(s.Resolved(l.HeaderRow, e.Col).Value), " ")
+		if !strings.EqualFold(got, strings.Join(strings.Fields(e.Header), " ")) {
+			return fail(fmt.Errorf("%w: column %s header is %q, config expects %q", ErrContract, colLetter(e.Col), got, e.Header))
+		}
 	}
 	return l, nil
+}
+
+func colLetter(col int) string {
+	name, err := excelize.ColumnNumberToName(col)
+	if err != nil {
+		return fmt.Sprint(col)
+	}
+	return name
 }
 
 // detectLabels picks the column with the most code cells; ties go left.
@@ -250,12 +319,12 @@ func (l *Layout) rowHasLabel(s *excel.Sheet, row int) bool {
 // detectDataRows: data starts at the first row below the header with a code
 // or with label + values, and ends at the last such row before a run of
 // maxEmptyRun empty rows (or the end of the sheet).
-func (l *Layout) detectDataRows(s *excel.Sheet) {
+func (l *Layout) detectDataRows(s *excel.Sheet, from int) {
 	isData := func(row int) bool {
 		return l.isCodeRow(s, row) || (l.rowHasLabel(s, row) && l.rowHasValues(s, row))
 	}
 	empty := 0
-	for row := l.HeaderRow + 1; row <= s.MaxRow; row++ {
+	for row := max(l.HeaderRow+1, from); row <= s.MaxRow; row++ {
 		switch {
 		case isData(row):
 			if l.FirstDataRow == 0 {
@@ -274,34 +343,69 @@ func (l *Layout) detectDataRows(s *excel.Sheet) {
 }
 
 // detectValueCols keeps every column right of the labels whose data rows hold
-// more value cells (numbers, formulas, errors) than text cells.
-func (l *Layout) detectValueCols(s *excel.Sheet) error {
-	for col := l.labelCols() + 1; col <= s.MaxCol; col++ {
-		values, texts := 0, 0
-		for row := l.FirstDataRow; row >= 1 && row <= l.LastDataRow; row++ {
-			c := s.Cell(row, col)
-			switch {
-			case isValueCell(c):
-				values++
-			case c.Kind == excel.KindString:
-				texts++
+// more value cells (numbers, formulas, errors) than text cells — or every
+// column of the configured range. Skipped headers are dropped; type rules
+// come before the built-in classification; a name row supplies entity names.
+func (l *Layout) detectValueCols(s *excel.Sheet, ov Overrides) error {
+	from, to := l.labelCols()+1, s.MaxCol
+	if ov.FromCol > 0 {
+		from, to = ov.FromCol, ov.ToCol
+	}
+	for col := from; col <= to; col++ {
+		if ov.FromCol == 0 {
+			values, texts := 0, 0
+			for row := l.FirstDataRow; row >= 1 && row <= l.LastDataRow; row++ {
+				c := s.Cell(row, col)
+				switch {
+				case isValueCell(c):
+					values++
+				case c.Kind == excel.KindString:
+					texts++
+				}
+			}
+			if values == 0 || values < texts {
+				continue
 			}
 		}
-		if values == 0 || values < texts {
+		header := strings.Join(strings.Fields(s.Resolved(l.HeaderRow, col).Value), " ")
+		if skipped(header, ov.Skip) {
 			continue
 		}
-		header := strings.Join(strings.Fields(s.Resolved(l.HeaderRow, col).Value), " ")
 		code, name := ParseHeader(header)
+		if ov.NameRow > 0 {
+			if n := strings.Join(strings.Fields(s.Resolved(ov.NameRow, col).Value), " "); n != "" {
+				name = n
+			}
+		}
 		letter, err := excelize.ColumnNumberToName(col)
 		if err != nil {
 			return fmt.Errorf("column %d: %w", col, err)
 		}
-		l.ValueCols = append(l.ValueCols, ValueColumn{
-			Col: col, Letter: letter, Header: header, EntityCode: code, EntityName: name, Type: ClassifyColumn(header),
-		})
+		typ := ClassifyColumn(header)
+		for _, r := range ov.Types {
+			if r.Pattern.MatchString(header) {
+				typ = r.Type
+				break
+			}
+		}
+		for _, e := range ov.Expect {
+			if e.Col == col && e.Type != "" {
+				typ = e.Type
+			}
+		}
+		l.ValueCols = append(l.ValueCols, ValueColumn{Col: col, Letter: letter, Header: header, EntityCode: code, EntityName: name, Type: typ})
 	}
 	if len(l.ValueCols) == 0 {
 		return ErrNoValueColumns
 	}
 	return nil
+}
+
+func skipped(header string, skip []string) bool {
+	for _, s := range skip {
+		if strings.EqualFold(header, strings.Join(strings.Fields(s), " ")) {
+			return true
+		}
+	}
+	return false
 }

@@ -3,6 +3,8 @@ package layout
 import (
 	"errors"
 	"path/filepath"
+	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/xuri/excelize/v2"
@@ -279,5 +281,74 @@ func TestDetectErrors(t *testing.T) {
 				t.Fatalf("err = %v, want %v", err, tt.want)
 			}
 		})
+	}
+}
+
+func TestDetectWithOverrides(t *testing.T) {
+	rows := [][]any{
+		{"Bericht", nil, nil, nil, nil, nil},
+		{"Pos", "Text", "C100", "C200", "Kommentar", "Konzernwert"},
+		{nil, nil, "Alpha GmbH", "Beta AG", nil, nil},
+		{"1", "Umsatz", 10, 20, "x", 30},
+		{"2", "Material", -1, -2, nil, -3},
+		{"3", "Steuern", -1, -1, nil, -2},
+		{"Fußnote", nil, 99, nil, nil, nil},
+	}
+	sh := buildSheet(t, rows)
+	tests := []struct {
+		name  string
+		ov    Overrides
+		check func(t *testing.T, l *Layout)
+	}{
+		{"name row and type rule", Overrides{HeaderRow: 2, NameRow: 3, Types: []TypeRule{{regexp.MustCompile(`(?i)konzernwert`), Sum}}},
+			func(t *testing.T, l *Layout) {
+				if len(l.ValueCols) != 3 || l.ValueCols[0].EntityName != "Alpha GmbH" || l.ValueCols[2].Type != Sum {
+					t.Errorf("value cols = %+v", l.ValueCols)
+				}
+			}},
+		{"value range includes the text column unless skipped", Overrides{HeaderRow: 2, FromCol: 3, ToCol: 6, Skip: []string{" kommentar "}},
+			func(t *testing.T, l *Layout) {
+				var letters []string
+				for _, vc := range l.ValueCols {
+					letters = append(letters, vc.Letter)
+				}
+				if got := strings.Join(letters, ""); got != "CDF" {
+					t.Errorf("value cols = %s, want CDF", got)
+				}
+			}},
+		{"data rows", Overrides{HeaderRow: 2, FirstRow: 5, LastRow: 6},
+			func(t *testing.T, l *Layout) {
+				if l.FirstDataRow != 5 || l.LastDataRow != 6 {
+					t.Errorf("rows %d-%d", l.FirstDataRow, l.LastDataRow)
+				}
+			}},
+		{"label columns", Overrides{CodeCol: 1, TextCol: 2, HeaderRow: 2},
+			func(t *testing.T, l *Layout) {
+				if l.LabelMode != Split || l.CodeCol != 1 || l.TextCol != 2 {
+					t.Errorf("labels = %v %d %d", l.LabelMode, l.CodeCol, l.TextCol)
+				}
+			}},
+		{"expected type fixes the column", Overrides{HeaderRow: 2, Expect: []ExpectedHeader{{Col: 6, Header: "konzernwert", Type: Elimination}}},
+			func(t *testing.T, l *Layout) {
+				if vc := l.ValueCols[len(l.ValueCols)-1]; vc.Type != Elimination {
+					t.Errorf("F type = %s", vc.Type)
+				}
+			}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l, err := DetectWith(sh, tt.ov)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tt.check(t, l)
+		})
+	}
+	if _, err := DetectWith(sh, Overrides{HeaderRow: 2, Expect: []ExpectedHeader{{Col: 3, Header: "C999"}}}); !errors.Is(err, ErrContract) ||
+		!strings.Contains(err.Error(), `column C header is "C100", config expects "C999"`) {
+		t.Errorf("contract violation: err = %v", err)
+	}
+	if _, err := DetectWith(sh, Overrides{HeaderRow: 2, FirstRow: 20}); err == nil {
+		t.Error("data rows beyond the sheet: want error")
 	}
 }

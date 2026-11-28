@@ -1,6 +1,7 @@
 package hierarchy
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -77,7 +78,7 @@ func (t *Tree) ComponentCount() int {
 // left to the value search.
 func (t *Tree) deriveCalcDefinitions() {
 	for _, n := range t.Nodes {
-		if n.Type != CalcTotal {
+		if n.Type != CalcTotal || n.Calc != nil { // configured definitions win
 			continue
 		}
 		var (
@@ -164,4 +165,101 @@ func definitionFrom(f CellFormula) (*CalcDef, error) {
 		return nil, fmt.Errorf("all references cancel out")
 	}
 	return def, nil
+}
+
+// ErrConfigDefinition marks unusable configured calc-total definitions.
+var ErrConfigDefinition = errors.New("invalid calc_total_definitions")
+
+// level1 finds a level-1 node (not thereof) by code ("3", "3.") or by name or
+// label, case- and umlaut-insensitive.
+func level1(nodes []*Node, ref string) *Node {
+	if c, ok := ParseCode(ref); ok {
+		for _, n := range nodes {
+			if n.Depth == 1 && n.Type != Thereof && n.Code == c.String() {
+				return n
+			}
+		}
+	}
+	f := foldName(ref)
+	for _, n := range nodes {
+		if n.Depth == 1 && n.Type != Thereof && (foldName(n.Label) == f || foldName(n.Name) == f) {
+			return n
+		}
+	}
+	return nil
+}
+
+// applyConfigDefinitions sets the configured definitions (calc_source =
+// config) after formula analysis, so references to calc totals found by
+// formula are typed correctly. A numbered level-1 leaf named in the config
+// becomes a calc total; a section with children cannot be one. All problems
+// are returned joined.
+func (t *Tree) applyConfigDefinitions(defs []ConfigDefinition) error {
+	var errs []error
+	fail := func(format string, args ...any) {
+		errs = append(errs, fmt.Errorf("%w: %s", ErrConfigDefinition, fmt.Sprintf(format, args...)))
+	}
+	for _, d := range defs {
+		n := level1(t.Nodes, d.Name)
+		if n == nil {
+			for _, g := range t.Nodes {
+				if g.Type == GrandTotal && foldName(g.Name) == foldName(d.Name) {
+					n = g
+				}
+			}
+		}
+		switch {
+		case n == nil:
+			t.Warnings = append(t.Warnings, Warning{Ref: "config", Message: fmt.Sprintf("calc_total_definitions: no level-1 row %q in the sheet; definition ignored", d.Name)})
+			continue
+		case n.Type == Aggregate:
+			fail("%q (%s) has children and cannot be a calc total", d.Name, n.Ref)
+			continue
+		case n.Type == GrandTotal:
+			fail("%q is the grand total", d.Name)
+			continue
+		}
+		def := &CalcDef{Source: SourceConfig}
+		ok := true
+		for _, c := range d.Components {
+			ref := level1(t.Nodes, c.Ref)
+			switch {
+			case ref == nil:
+				fail("%q: component %q is no level-1 row", d.Name, c.Ref)
+				ok = false
+				continue
+			case ref == n:
+				fail("%q references itself", d.Name)
+				ok = false
+				continue
+			case c.Sign != 1 && c.Sign != -1:
+				fail("%q: component %q has sign %d", d.Name, c.Ref, c.Sign)
+				ok = false
+				continue
+			}
+			comp := Component{Seq: len(def.Components) + 1, Type: CompSection, Code: ref.Code, Sign: c.Sign, Node: ref}
+			if ref.Type == CalcTotal || refIsConfigured(defs, ref) {
+				comp.Type, comp.Code = CompCalcTotal, ref.Label
+			}
+			def.Components = append(def.Components, comp)
+		}
+		switch {
+		case !ok:
+		case len(def.Components) == 0:
+			fail("%q has no components", d.Name)
+		default:
+			n.Type, n.Calc = CalcTotal, def
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// refIsConfigured: the node becomes a calc total through a definition.
+func refIsConfigured(defs []ConfigDefinition, n *Node) bool {
+	for _, d := range defs {
+		if level1([]*Node{n}, d.Name) == n {
+			return true
+		}
+	}
+	return false
 }

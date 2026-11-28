@@ -1,0 +1,173 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/parquet-go/parquet-go"
+
+	"github.com/ralforion/guv2parquet/internal/model"
+)
+
+// TestWriteConfigThenConvert: inspect --write-config freezes the detected
+// layout; converting with it reproduces the auto-detected output, only with
+// calc_source = config.
+func TestWriteConfigThenConvert(t *testing.T) {
+	fixClock(t, time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC))
+	dir := t.TempDir()
+	cfg := filepath.Join(dir, "cfg", "layout.yaml")
+	stdout, _, err := runCLI(t, "inspect", "--in", refWorkbook, "--rows", "1", "--write-config", cfg)
+	if err != nil || !strings.Contains(stdout, "wrote "+cfg) {
+		t.Fatalf("write-config: %v\n%s", err, stdout)
+	}
+	auto, withCfg := filepath.Join(dir, "auto.csv"), filepath.Join(dir, "cfg.csv")
+	if _, _, err := runCLI(t, "convert", "--in", refWorkbook, "--out", filepath.Join(dir, "a.parquet"), "--csv", auto, "--period", "2026-10-31"); err != nil {
+		t.Fatal(err)
+	}
+	out, _, err := runCLI(t, "convert", "--in", refWorkbook, "--config", cfg, "--out", filepath.Join(dir, "c.parquet"), "--csv", withCfg, "--period", "2026-10-31")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "validation: 0 errors, 1 warnings") {
+		t.Errorf("summary = %q", out)
+	}
+	a, _ := os.ReadFile(auto)
+	c, _ := os.ReadFile(withCfg)
+	ga, gc := readCSV(t, a), readCSV(t, c)
+	srcCol := -1
+	for i, h := range ga[0] {
+		if h == "calc_source" {
+			srcCol = i
+		}
+	}
+	configured := 0
+	for i := range ga {
+		if gc[i][srcCol] == "config" {
+			configured++
+			if ga[i][srcCol] != "formula" {
+				t.Fatalf("line %d: calc_source %q → %q", i+1, ga[i][srcCol], gc[i][srcCol])
+			}
+			ga[i][srcCol], gc[i][srcCol] = "", ""
+		}
+		if strings.Join(ga[i], ",") != strings.Join(gc[i], ",") {
+			t.Fatalf("line %d differs:\nauto   %v\nconfig %v", i+1, ga[i], gc[i])
+		}
+	}
+	if configured != 6*6+14 { // 6 calc totals × 6 columns + 14 components
+		t.Errorf("%d records with calc_source = config, want 50", configured)
+	}
+
+	// the frozen config is a contract: a renamed column header fails
+	data, _ := os.ReadFile(cfg)
+	broken := filepath.Join(dir, "broken.yaml")
+	if err := os.WriteFile(broken, []byte(strings.Replace(string(data), "header: Gesamt", "header: Total Konzern", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := runCLI(t, "convert", "--in", refWorkbook, "--config", broken, "--out", filepath.Join(dir, "x.parquet")); err == nil ||
+		!strings.Contains(err.Error(), `sheet does not match the config: column H header is "Gesamt", config expects "Total Konzern"`) {
+		t.Errorf("contract: err = %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "x.parquet")); !os.IsNotExist(err) {
+		t.Error("no output on contract violation")
+	}
+}
+
+func writeFile(t *testing.T, name, content string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), name)
+	if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// TestConfigOverridesPastedValues: a sheet without formulas where 3. is a
+// calc total only the config knows; meta from the config, flags win.
+func TestConfigOverridesPastedValues(t *testing.T) {
+	in := writeWorkbook(t, [][]any{
+		{"Nr", "Text", "C100 Alpha", "C200 Beta", "Kommentar", "Konzern"},
+		{"1.", "Umsatz", 100, 50, "ok", 150},
+		{"2.", "Material", "(30)", -20, nil, -50},
+		{"3.", "Rohergebnis", 70, 30, nil, 100},
+	})
+	cfg := writeFile(t, "c.yaml", `
+columns:
+  skip: [Kommentar]
+hierarchy:
+  calc_total_definitions:
+    "3. Rohergebnis": ["+1", "+2"]
+meta:
+  unit_factor: 1000
+  currency: EUR
+  period: 2026-09-30
+  scenario: FC
+values:
+  locale: de
+`)
+	out := filepath.Join(t.TempDir(), "o.parquet")
+	if _, stderr, err := runCLI(t, "convert", "--in", in, "--config", cfg, "--out", out); err != nil {
+		t.Fatalf("%v\n%s", err, stderr)
+	}
+	recs, err := parquet.ReadFile[model.Record](out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var calcSource, mat string
+	comps := 0
+	for _, r := range recs {
+		if r.UnitFactor != 1000 || r.Currency == nil || *r.Currency != "EUR" || r.Scenario != "FC" ||
+			r.Period == nil || model.DateFromDays(*r.Period).Format(time.DateOnly) != "2026-09-30" {
+			t.Fatalf("meta = %+v", r)
+		}
+		if r.RecordType == model.RecordCalcComponent {
+			comps++
+		}
+		if r.RecordType == model.RecordValue && *r.Lvl1 == "3. Rohergebnis" {
+			calcSource = *r.CalcSource
+		}
+		if r.RecordType == model.RecordValue && *r.Lvl1 == "2. Material" && *r.EntityCode == "C100" {
+			mat = model.DecimalFromBytes16(*r.Value).String()
+		}
+	}
+	if len(recs) != 3*3+2 || comps != 2 || calcSource != "config" || mat != "-30.0000" {
+		t.Errorf("records %d, components %d, calc_source %q, Material C100 %s", len(recs), comps, calcSource, mat)
+	}
+	// command-line flags win over meta.period / meta.scenario
+	if _, _, err := runCLI(t, "convert", "--in", in, "--config", cfg, "--out", out, "--period", "2026-12-31", "--scenario", "ACT"); err != nil {
+		t.Fatal(err)
+	}
+	recs, _ = parquet.ReadFile[model.Record](out)
+	if recs[0].Scenario != "ACT" || model.DateFromDays(*recs[0].Period).Format(time.DateOnly) != "2026-12-31" {
+		t.Errorf("flags did not win: scenario %s period %d", recs[0].Scenario, *recs[0].Period)
+	}
+	// validate and inspect honour the config too
+	if stdout, _, err := runCLI(t, "validate", "--in", in, "--config", cfg); err != nil || !strings.Contains(stdout, "3 positions × 3 value columns") {
+		t.Errorf("validate: %v\n%s", err, stdout)
+	}
+	if stdout, _, err := runCLI(t, "inspect", "--in", in, "--config", cfg); err != nil || !strings.Contains(squeeze(stdout), "4 3. Rohergebnis config [1] + [2]") {
+		t.Errorf("inspect: %v\n%s", err, stdout)
+	}
+}
+
+func TestConfigErrorsInCommands(t *testing.T) {
+	bad := writeFile(t, "bad.yaml", "data:\n  label:\n    mode: both\n")
+	for _, cmd := range []string{"inspect", "validate"} {
+		if _, _, err := runCLI(t, cmd, "--in", refWorkbook, "--config", bad); err == nil || !strings.Contains(err.Error(), "invalid config") {
+			t.Errorf("%s: err = %v", cmd, err)
+		}
+	}
+	idx := writeFile(t, "idx.yaml", "sheet_index: 1\n")
+	if stdout, _, err := runCLI(t, "inspect", "--in", refWorkbook, "--config", idx); err == nil || !strings.Contains(err.Error(), `sheet "Info"`) {
+		t.Errorf("sheet_index 1 selects the Info sheet: %v\n%s", err, stdout)
+	}
+	if _, _, err := runCLI(t, "inspect", "--in", refWorkbook, "--sheet", "GuV", "--config", idx); err != nil {
+		t.Errorf("--sheet wins over sheet_index: %v", err)
+	}
+	dir := t.TempDir()
+	if _, _, err := runCLI(t, "inspect", "--in", refWorkbook, "--write-config", dir); err == nil || !strings.Contains(err.Error(), "--write-config") {
+		t.Errorf("write-config into a directory: %v", err)
+	}
+}
