@@ -65,7 +65,8 @@ func TestConvertEndToEnd(t *testing.T) {
 		t.Fatalf("convert: %v\n%s", err, stderr)
 	}
 	if !strings.Contains(stdout, "176 records (162 value, 14 calc_component, 0 thereof) from GuV_Beispiel.xlsx, sheet GuV") ||
-		!strings.Contains(stdout, "validation: 0 errors, 1 warnings (rollup 0, column_total 0, calc_total 0)") {
+		!strings.Contains(stdout, "validation: 0 errors, 1 warnings (rollup 0, column_total 0, calc_total 0)") ||
+		!strings.Contains(stdout, "manual corrections: none detected") {
 		t.Errorf("summary = %q", stdout)
 	}
 	// the only finding: Konzernumlagen do not net to 0 (PLAN §2.3 #8)

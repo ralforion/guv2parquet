@@ -19,6 +19,7 @@ type Meta struct {
 	UnitFactor  int32      // 1, 1000 (TEUR); 0 is treated as 1
 	LoadTS      time.Time  // stored in UTC, millisecond precision
 	Values      ValueOptions
+	Manual      ManualOptions // zero value: detection off; use DefaultManualOptions
 }
 
 // CellIssue is a value cell that validation has to report (PLAN §6).
@@ -34,6 +35,7 @@ type CellIssue struct {
 type Result struct {
 	Records []model.Record // sheet order: per node its value/thereof rows, then calc_component rows
 	Issues  []CellIssue
+	Manual  []ManualCell // cells with is_manual = true (PLAN §5)
 }
 
 // Flatten turns the tree × value columns into records (PLAN §2): one value
@@ -46,19 +48,30 @@ func Flatten(sh *excel.Sheet, l *layout.Layout, t *hierarchy.Tree, m Meta) Resul
 	}
 	m.LoadTS = m.LoadTS.UTC().Truncate(time.Millisecond)
 	var res Result
+	cells := make([]excel.Cell, len(l.ValueCols))
 	for _, n := range t.Nodes {
 		base := nodeRecord(n, m)
-		for _, vc := range l.ValueCols {
+		row := n.ValueRow()
+		for i, vc := range l.ValueCols {
+			if row != 0 {
+				cells[i] = sh.Cell(row, vc.Col)
+			}
+		}
+		for i, vc := range l.ValueCols {
 			r := base
 			r.EntityCode, r.EntityName, r.ColumnType = model.Str(vc.EntityCode), model.StrOrNil(vc.EntityName), model.Str(string(vc.Type))
-			if row := n.ValueRow(); row != 0 {
-				c := sh.Cell(row, vc.Col)
+			if row != 0 {
+				c := cells[i]
 				cv := ParseCell(c, m.Values)
 				r.Value, r.ValueRaw = ptr16(cv.Value), cv.Raw
 				r.IsFormula, r.Formula = c.IsFormula(), model.StrOrNil(c.Formula)
 				r.SourceCell = model.Str(c.Ref)
 				if issue(cv.Status) {
 					res.Issues = append(res.Issues, CellIssue{Ref: c.Ref, Status: cv.Status, Raw: c.Value, Node: n, Column: vc})
+				}
+				if reasons := manualReasons(m.Manual, l.ValueCols, cells, i); len(reasons) > 0 {
+					r.IsManual = true
+					res.Manual = append(res.Manual, ManualCell{Ref: c.Ref, Reasons: reasons, Comment: c.Comment, Node: n, Column: vc})
 				}
 			}
 			res.Records = append(res.Records, r)

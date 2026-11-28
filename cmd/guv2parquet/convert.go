@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -51,6 +52,18 @@ func analyze(cmd *cobra.Command, in, sheet, report string, meta flatten.Meta) (*
 	return &analysis{parsed: p, result: res, report: rep}, nil
 }
 
+func printManualSummary(cmd *cobra.Command, cells []flatten.ManualCell) {
+	if len(cells) == 0 {
+		fmt.Fprintln(cmd.OutOrStdout(), "manual corrections: none detected")
+		return
+	}
+	refs := make([]string, 0, len(cells))
+	for _, c := range cells {
+		refs = append(refs, c.Ref+" ("+strings.Join(c.Reasons, "+")+")")
+	}
+	fmt.Fprintf(cmd.OutOrStdout(), "manual corrections: %d cells with is_manual = true: %s\n", len(cells), refList(refs))
+}
+
 func printValidationSummary(cmd *cobra.Command, rep *validate.Report, report string) {
 	fmt.Fprintf(cmd.OutOrStdout(), "validation: %d errors, %d warnings (rollup %d, column_total %d, calc_total %d)\n",
 		rep.Errors(), rep.Warnings(), rep.Count("", validate.CheckRollup), rep.Count("", validate.CheckColumnTotal), rep.Count("", validate.CheckCalcTotal))
@@ -79,7 +92,7 @@ func runConvert(cmd *cobra.Command, o *convertOptions) error {
 		period = &p
 	}
 	a, err := analyze(cmd, o.in, o.sheet, o.report, flatten.Meta{
-		Period: period, Scenario: o.scenario, LoadTS: now(), Values: flatten.DefaultValueOptions(),
+		Period: period, Scenario: o.scenario, LoadTS: now(), Values: flatten.DefaultValueOptions(), Manual: flatten.DefaultManualOptions(),
 	})
 	if err != nil {
 		return err
@@ -108,6 +121,7 @@ func runConvert(cmd *cobra.Command, o *convertOptions) error {
 	if o.csv != "" {
 		fmt.Fprintf(cmd.OutOrStdout(), "wrote %s (CSV)\n", o.csv)
 	}
+	printManualSummary(cmd, a.result.Manual)
 	printValidationSummary(cmd, a.report, o.report)
 	return nil
 }
@@ -117,12 +131,13 @@ func runValidate(cmd *cobra.Command, o *validateOptions) error {
 	if o.config != "" {
 		return fmt.Errorf("validate --config: %w", errNotImplemented)
 	}
-	a, err := analyze(cmd, o.in, o.sheet, o.report, flatten.Meta{Scenario: "ACT", LoadTS: now(), Values: flatten.DefaultValueOptions()})
+	a, err := analyze(cmd, o.in, o.sheet, o.report, flatten.Meta{Scenario: "ACT", LoadTS: now(), Values: flatten.DefaultValueOptions(), Manual: flatten.DefaultManualOptions()})
 	if err != nil {
 		return err
 	}
 	fmt.Fprintf(cmd.OutOrStdout(), "validated %s, sheet %s: %d positions × %d value columns\n",
 		filepath.Base(o.in), a.sheet.Name, len(a.tree.Nodes), len(a.layout.ValueCols))
+	printManualSummary(cmd, a.result.Manual)
 	printValidationSummary(cmd, a.report, o.report)
 	if o.strict && a.report.Errors() > 0 {
 		return fmt.Errorf("validate: %w", strictError(a.report))

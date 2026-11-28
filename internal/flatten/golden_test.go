@@ -23,7 +23,7 @@ func TestGoldenCSV(t *testing.T) {
 	period := time.Date(2026, 10, 31, 0, 0, 0, 0, time.UTC)
 	res := flattenFile(t, refWorkbook, Meta{
 		SourceFile: "GuV_Beispiel.xlsx", Period: &period, Scenario: "ACT", Currency: "EUR", UnitFactor: 1,
-		LoadTS: time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC), Values: DefaultValueOptions(),
+		LoadTS: time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC), Values: DefaultValueOptions(), Manual: DefaultManualOptions(),
 	})
 	var buf bytes.Buffer
 	if err := writer.WriteCSV(&buf, res.Records); err != nil {

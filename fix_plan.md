@@ -36,7 +36,7 @@ Ordered task list for the Ralph loop. One item per iteration. `[ ]` open, `[x]` 
 - [x] `--report` (CSV of `validate.Report`) and `--strict` exit code (errors only) for `convert` and `validate`; `validate` command runs the pipeline without writing (convert already logs findings) (both reject the flags with "not implemented" until then; `validate` is still a stub)
 
 ## M6 Manual corrections
-- [ ] `is_manual` detection (constant among formulas, fill colour, comment) with synthetic fixture
+- [x] `is_manual` detection (constant among formulas, fill colour, comment) with synthetic fixture
 
 ## M7 Polish
 - [ ] Optional YAML config (PLAN §4.1): load, override auto-detection; `inspect --write-config`; wire `--config` into inspect/convert/validate (inspect returns "not implemented" for both flags until then)

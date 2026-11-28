@@ -325,6 +325,8 @@ Mark `is_manual = true` when any of:
 
 Comment text could go into an extra `note` column.
 
+Implemented (`flatten`, defaults = `manual_detection` in §4.1): rule 1 applies to **entity columns** only — a constant (non-empty, no formula) cell is manual when most of its non-empty entity siblings in the same row are formulas (elimination / sum / consolidated columns are not compared; their constants are normal); rules 2 and 3 apply to every value column; fill colours compare case-insensitively (`FFFF00`, `FFC000` by default). The cell checked is the one the record's value comes from (the footer cell for `total_position = footer`). `convert` and `validate` print the manual cells with their reasons (`hardcoded`, `fill_color`, `comment`); the reference file has none.
+
 ---
 
 ## 6. Validation
