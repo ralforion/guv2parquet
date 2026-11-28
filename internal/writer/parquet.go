@@ -34,20 +34,20 @@ func WriteParquet(w io.Writer, recs []model.Record) error {
 	return nil
 }
 
-// WriteParquetFile writes records to path atomically (see writeFileAtomic).
+// WriteParquetFile writes records to path atomically (see WriteFileAtomic).
 func WriteParquetFile(path string, recs []model.Record) error {
-	return writeFileAtomic(path, func(w io.Writer) error { return WriteParquet(w, recs) })
+	return WriteFileAtomic(path, func(w io.Writer) error { return WriteParquet(w, recs) })
 }
 
 // WriteCSVFile writes records as CSV to path atomically.
 func WriteCSVFile(path string, recs []model.Record) error {
-	return writeFileAtomic(path, func(w io.Writer) error { return WriteCSV(w, recs) })
+	return WriteFileAtomic(path, func(w io.Writer) error { return WriteCSV(w, recs) })
 }
 
-// writeFileAtomic writes into a temporary file in the target directory,
+// WriteFileAtomic writes into a temporary file in the target directory,
 // syncs and renames it, so readers (Dremio) never see a half-written file.
 // Missing directories are created; on error nothing is left behind.
-func writeFileAtomic(path string, write func(io.Writer) error) (err error) {
+func WriteFileAtomic(path string, write func(io.Writer) error) (err error) {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("create output directory: %w", err)

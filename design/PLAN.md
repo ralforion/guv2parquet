@@ -352,7 +352,7 @@ Run after flattening; output a report (console summary + `--report report.csv`).
 
 The rollup check is a nice by-product: it makes manual corrections that break the totals visible.
 
-**Inconsistent sheets still convert** (decided 2026-11-28): all sum/total checks (rollup, column totals, calc totals, net zero) are warnings and only logged; `convert` always writes the file and logs every finding on stderr (one structured line each) plus a summary. `--strict` makes the exit code ≠ 0 on *errors* only, never on warnings.
+**Inconsistent sheets still convert** (decided 2026-11-28): all sum/total checks (rollup, column totals, calc totals, net zero) are warnings and only logged; `convert` always writes the file and logs every finding on stderr (one structured line each) plus a summary. `--strict` makes the exit code ≠ 0 on *errors* only, never on warnings; `convert --strict` with errors then writes no output file (the `--report` CSV is still written), so a broken export never lands in the Dremio folder. `validate` runs the same pipeline and checks without writing output. Report CSV columns: `severity, check, cell, position, entity, expected, actual, message`, errors first.
 
 ---
 

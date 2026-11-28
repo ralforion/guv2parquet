@@ -29,7 +29,8 @@ func TestCommands(t *testing.T) {
 		{name: "inspect unknown sheet", args: []string{"inspect", "--in", refWorkbook, "--sheet", "Nope"}, wantErrMsg: "sheet not found"},
 		{name: "inspect reference", args: []string{"inspect", "--in", refWorkbook}, wantOut: "Header row:  1"},
 		{name: "inspect missing in", args: []string{"inspect"}, wantErrMsg: `required flag(s) "in" not set`},
-		{name: "validate stub", args: []string{"validate", "--in", "a.xlsx", "--strict", "--report", "r.csv"}, wantErr: errNotImplemented},
+		{name: "validate missing file", args: []string{"validate", "--in", "a.xlsx", "--strict", "--report", "r.csv"}, wantErrMsg: "open workbook"},
+		{name: "validate config (M7)", args: []string{"validate", "--in", refWorkbook, "--config", "c.yaml"}, wantErr: errNotImplemented},
 		{name: "validate missing in", args: []string{"validate"}, wantErrMsg: `required flag(s) "in" not set`},
 		{name: "unknown command", args: []string{"frobnicate"}, wantErrMsg: "unknown command"},
 		{name: "unknown flag", args: []string{"inspect", "--in", "a.xlsx", "--nope"}, wantErrMsg: "unknown flag"},
@@ -73,7 +74,7 @@ func TestRunExitCode(t *testing.T) {
 		wantErr  string
 	}{
 		{name: "help", args: []string{"--help"}, wantCode: 0},
-		{name: "not implemented", args: []string{"validate", "--in", "a.xlsx"}, wantCode: 1, wantErr: "error: validate: not implemented"},
+		{name: "not implemented", args: []string{"convert", "--in", "a.xlsx", "--out", "x", "--config", "c.yaml"}, wantCode: 1, wantErr: "error: convert --config: not implemented"},
 		{name: "inspect ok", args: []string{"inspect", "--in", refWorkbook, "--rows", "1"}, wantCode: 0},
 		{name: "bad flag", args: []string{"convert"}, wantCode: 1, wantErr: "required flag"},
 	}

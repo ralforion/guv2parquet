@@ -157,8 +157,6 @@ func TestConvertErrors(t *testing.T) {
 		{"bad period", []string{"--period", "31.10.2026"}, `invalid --period "31.10.2026": want YYYY-MM-DD`},
 		{"bad scenario", []string{"--scenario", "ACT 2"}, `invalid --scenario "ACT 2"`},
 		{"config (M7)", []string{"--config", "c.yaml"}, "convert --config: not implemented"},
-		{"report (M5)", []string{"--report", "r.csv"}, "convert --report: not implemented"},
-		{"strict (M5)", []string{"--strict"}, "convert --strict: not implemented"},
 		{"unknown sheet", []string{"--sheet", "Nope"}, "sheet not found"},
 		{"output is a directory", []string{"--out", dir}, "move output into place"},
 	}

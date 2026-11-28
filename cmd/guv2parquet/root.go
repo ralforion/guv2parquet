@@ -126,7 +126,3 @@ func newValidateCmd() *cobra.Command {
 	f.BoolVar(&o.strict, "strict", false, "exit non-zero on validation errors")
 	return cmd
 }
-
-func runValidate(_ *cobra.Command, _ *validateOptions) error {
-	return fmt.Errorf("validate: %w", errNotImplemented)
-}
