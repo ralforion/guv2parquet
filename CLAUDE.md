@@ -21,3 +21,4 @@ Go CLI: hierarchical GuV Excel → flat Parquet for Dremio. Spec: `design/PLAN.m
 - `go mod tidy` drops unimported deps; re-add with the cached versions: `go get github.com/xuri/excelize/v2@v2.11.1 github.com/parquet-go/parquet-go@v0.32.1 gopkg.in/yaml.v3@v3.0.1`.
 - excelize fixtures: `SetCellValue` drops a formula → set the cached value first, then `SetCellFormula` (stores `t="str"`; `excel.kindOf` treats numeric text as number).
 - `excel.Style.FontColor` of default cells is the resolved theme colour `000000`, not ""; the reference file fills calc-total rows `FFF2CC`, inputs have font `0000FF`.
+- `layout` counts only string cells as position codes (numeric-typed codes would collide with values); test fixtures via `buildSheet(t, [][]any{...})` with `fx{v, f}` for formula cells.

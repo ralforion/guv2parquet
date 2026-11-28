@@ -8,7 +8,7 @@ Ordered task list for the Ralph loop. One item per iteration. `[ ]` open, `[x]` 
 
 ## M1 Excel reading
 - [x] `internal/excel`: load workbook via excelize; per cell: cached value, formula, type, style (bold, fill colour, borders, indent), comment; merged ranges
-- [ ] `internal/layout`: auto-detect header row, code column, text column, value columns; parse header `Name (PC 1000)` → entity_code/entity_name; classify column_type (`entity`/`elimination`/`consolidated`)
+- [x] `internal/layout`: auto-detect header row, code column, text column, value columns; parse header `Name (PC 1000)` → entity_code/entity_name; classify column_type (`entity`/`elimination`/`consolidated`)
 - [ ] `inspect` prints detected layout + first rows; test against `testdata/GuV_Beispiel.xlsx`
 
 ## M2 Hierarchy
@@ -21,7 +21,7 @@ Ordered task list for the Ralph loop. One item per iteration. `[ ]` open, `[x]` 
 - [ ] Value-search fallback for calc totals without formulas (PLAN §4.5 step 3) with synthetic fixture
 
 ## M3 Flatten
-- [ ] `internal/model.Record` with all columns of PLAN §2.2 incl. `grouping_lvl1..4`, `grouping_id`, `record_type` (`value`/`calc_component`/`thereof`), `comp_*`; `value` DECIMAL(38,4)
+- [ ] `internal/model.Record` with all columns of PLAN §2.2 incl. `grouping_lvl1..4`, `grouping_id`, `record_type` (`value`/`calc_component`/`thereof`), `comp_*`; `value` DECIMAL(38,4): parse the cached value *text* exactly (no float64 detour), round half away from zero to 4 decimals (PLAN §2.2)
 - [ ] `internal/flatten`: tree × entities → `value` rows + `calc_component` rows + `thereof` rows; golden: 162 + 14 rows
 - [ ] Golden CSV test for the test file (`testdata/golden/GuV_Beispiel.csv`, `-update` flag)
 

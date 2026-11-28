@@ -85,7 +85,7 @@ Rules:
 | `source_cell`     | STRING                         | e.g. `F37` — makes every number traceable |
 | `load_ts`         | TIMESTAMP (millis, UTC)        | use MILLIS, not NANOS (Dremio-friendly) |
 
-`value` is `DECIMAL(38,4)` (decided §9.3); internal computations may use float64, conversion happens in the writer.
+`value` is `DECIMAL(38,4)` (decided §9.3). Excel stores IEEE doubles and writes cached values with up to 17 significant digits (`=0.1+0.2` → `0.30000000000000004`), so the cached value **text** is parsed exactly (no float64 detour) and rounded half away from zero (Excel `ROUND` semantics) to 4 decimals. Rollup and calc-total checks sum these decimals, so they are exact too.
 
 ### 2.3 Reference example (`testdata/GuV_Beispiel.xlsx`)
 
