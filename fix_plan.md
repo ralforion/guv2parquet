@@ -24,7 +24,7 @@ Ordered task list for the Ralph loop. One item per iteration. `[ ]` open, `[x]` 
 ## M3 Flatten
 - [x] `internal/model.Record` with all columns of PLAN §2.2 incl. `grouping_lvl1..4`, `grouping_id`, `record_type` (`value`/`calc_component`/`thereof`), `comp_*`; `value` DECIMAL(38,4): parse the cached value *text* exactly (no float64 detour), round half away from zero to 4 decimals (PLAN §2.2)
 - [x] Cell → `value`/`value_raw` (PLAN §4.4): numbers via `model.ParseDecimal`; formatted text `1.234,56`, `(1.234)` → negative, `-`/`–` → NULL (0 via option), `n/a` text and Excel errors → NULL + `value_raw`; empty → NULL
-- [ ] `internal/flatten`: tree × entities → `value` rows + `calc_component` rows + `thereof` rows; golden: 162 + 14 rows
+- [x] `internal/flatten`: tree × entities → `value` rows + `calc_component` rows + `thereof` rows; golden: 162 + 14 rows
 - [ ] Golden CSV test for the test file (`testdata/golden/GuV_Beispiel.csv`, `-update` flag)
 
 ## M4 Parquet

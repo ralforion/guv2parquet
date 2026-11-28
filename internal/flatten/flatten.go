@@ -1,0 +1,132 @@
+package flatten
+
+import (
+	"time"
+
+	"github.com/ralforion/guv2parquet/internal/excel"
+	"github.com/ralforion/guv2parquet/internal/hierarchy"
+	"github.com/ralforion/guv2parquet/internal/layout"
+	"github.com/ralforion/guv2parquet/internal/model"
+)
+
+// Meta holds the per-run metadata columns (PLAN §2.2).
+type Meta struct {
+	SourceFile  string
+	SourceSheet string
+	Period      *time.Time // reporting date; nil = NULL
+	Scenario    string     // ACT, PLAN, FC
+	Currency    string     // "" = NULL
+	UnitFactor  int32      // 1, 1000 (TEUR); 0 is treated as 1
+	LoadTS      time.Time  // stored in UTC, millisecond precision
+	Values      ValueOptions
+}
+
+// CellIssue is a value cell that validation has to report (PLAN §6).
+type CellIssue struct {
+	Ref    string
+	Status ValueStatus // error, missing_cache, overflow or text
+	Raw    string
+	Node   *hierarchy.Node
+	Column layout.ValueColumn
+}
+
+// Result is the flattened sheet.
+type Result struct {
+	Records []model.Record // sheet order: per node its value/thereof rows, then calc_component rows
+	Issues  []CellIssue
+}
+
+// Flatten turns the tree × value columns into records (PLAN §2): one value
+// (or thereof) row per node and value column, plus one calc_component row per
+// component of every calc-total definition (§4.5). Values come from the
+// node's value row (the footer row for total_position = footer).
+func Flatten(sh *excel.Sheet, l *layout.Layout, t *hierarchy.Tree, m Meta) Result {
+	if m.UnitFactor == 0 {
+		m.UnitFactor = 1
+	}
+	m.LoadTS = m.LoadTS.UTC().Truncate(time.Millisecond)
+	var res Result
+	for _, n := range t.Nodes {
+		base := nodeRecord(n, m)
+		for _, vc := range l.ValueCols {
+			r := base
+			r.EntityCode, r.EntityName, r.ColumnType = model.Str(vc.EntityCode), model.StrOrNil(vc.EntityName), model.Str(string(vc.Type))
+			if row := n.ValueRow(); row != 0 {
+				c := sh.Cell(row, vc.Col)
+				cv := ParseCell(c, m.Values)
+				r.Value, r.ValueRaw = ptr16(cv.Value), cv.Raw
+				r.IsFormula, r.Formula = c.IsFormula(), model.StrOrNil(c.Formula)
+				r.SourceCell = model.Str(c.Ref)
+				if issue(cv.Status) {
+					res.Issues = append(res.Issues, CellIssue{Ref: c.Ref, Status: cv.Status, Raw: c.Value, Node: n, Column: vc})
+				}
+			}
+			res.Records = append(res.Records, r)
+		}
+		if n.Calc != nil {
+			for _, comp := range n.Calc.Components {
+				r := base
+				r.RecordType = model.RecordCalcComponent
+				r.CompSeq, r.CompType = model.I32(int32(comp.Seq)), model.Str(string(comp.Type))
+				r.CompCode, r.CompSign = model.Str(comp.Code), model.I32(int32(comp.Sign))
+				res.Records = append(res.Records, r)
+			}
+		}
+	}
+	return res
+}
+
+// nodeRecord fills the columns shared by all records of node n.
+func nodeRecord(n *hierarchy.Node, m Meta) model.Record {
+	var labels, codes []string
+	for _, p := range n.Path() {
+		labels, codes = append(labels, p.Label), append(codes, p.Code)
+	}
+	r := model.Record{
+		PositionCode: model.StrOrNil(n.Code),
+		PositionName: n.Name,
+		Depth:        int32(n.Depth),
+		NodeType:     string(n.Type),
+		IsLeaf:       n.Type == hierarchy.Leaf || n.Type == hierarchy.Thereof,
+		SortOrder:    int32(n.Row),
+		RecordType:   model.RecordValue,
+		UnitFactor:   m.UnitFactor,
+		Currency:     model.StrOrNil(m.Currency),
+		Period:       m.Period,
+		Scenario:     m.Scenario,
+		SourceFile:   m.SourceFile,
+		SourceSheet:  m.SourceSheet,
+		LoadTS:       m.LoadTS,
+	}
+	if r.PositionName == "" {
+		r.PositionName = n.Label // virtual parent: code only
+	}
+	r.SetLevels(labels, codes)
+	rolledUp := n.Type == hierarchy.Aggregate || n.Type == hierarchy.CalcTotal || n.Type == hierarchy.GrandTotal
+	r.SetGrouping(n.Depth, rolledUp)
+	if n.Type == hierarchy.Thereof {
+		r.RecordType = model.RecordThereof
+	}
+	if n.TotalPosition != "" {
+		r.TotalPosition = model.Str(string(n.TotalPosition))
+	}
+	if n.Calc != nil {
+		r.CalcFormula, r.CalcSource = model.Str(n.Calc.Formula()), model.Str(string(n.Calc.Source))
+	}
+	return r
+}
+
+func issue(s ValueStatus) bool {
+	switch s {
+	case StatusError, StatusMissingCache, StatusOverflow, StatusText:
+		return true
+	}
+	return false
+}
+
+func ptr16(d *model.Decimal) *[16]byte {
+	if d == nil {
+		return nil
+	}
+	return d.Ptr16()
+}
