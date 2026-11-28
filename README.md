@@ -238,6 +238,7 @@ internal/config/      YAML config
 testdata/             reference workbook + golden files
 ```
 
-- Tests are table-driven next to the code; workbooks for edge cases are generated in Go with excelize — no real customer data is committed (`testdata/private/` is gitignored for local smoke tests).
+- Tests are table-driven next to the code; workbooks for edge cases are generated in Go with excelize — no real customer data is committed.
+- **Smoke test with real files:** put workbooks into the gitignored `testdata/private/` (subfolders allowed; an optional `<name>.yaml` next to a workbook is used as its config) or point `GUV2PARQUET_PRIVATE_DIR` at a folder. `go test ./cmd/guv2parquet -run Private -v` then converts each one, reads the output back and runs `scripts/duckdb-check.sql` on it; validation findings are logged as counts only, file names and contents stay out of passing output. A guard test fails if git ever tracks anything below `testdata/private/`.
 - Golden files (`testdata/golden/GuV_Beispiel.csv`, `cmd/guv2parquet/testdata/*.golden`): refresh with `UPDATE_GOLDEN=1 go test ./...`.
 - An independent reader is handy for checks: `duckdb -c "select * from 'out/guv.parquet' limit 5"`.

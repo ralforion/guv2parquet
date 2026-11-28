@@ -514,7 +514,7 @@ Estimate: M0–M4 is a working MVP (~2–3 days); M5–M7 another ~2–3 days.
 - **Synthetic fixtures generated in Go** (`testdata/gen_test.go` with excelize): small GuV with 3 companies, all 4 levels, a parent gap, calc totals, a hardcoded override, a coloured cell, an `#REF!`, a "davon" row, footer totals (`Summe 2.1`, `** Materialaufwand`, one recognised only by its `SUM()` range, one only by position/style), running calc totals with and without formulas, and an ambiguous case only resolvable across companies. Keeps tests independent of confidential real data.
 - **Golden files**: flatten output as sorted CSV → `go test -update` to refresh.
 - **Round-trip test**: write Parquet → read back with parquet-go → compare records.
-- **Real-file smoke test** (local only, gitignored `testdata/private/`).
+- **Real-file smoke test** (local only, gitignored `testdata/private/`). Implemented: `TestPrivateWorkbooks` (skipped without files; `GUV2PARQUET_PRIVATE_DIR` overrides the folder; per-file `<name>.yaml` config; conversion must succeed, output must read back and pass the DuckDB check; findings logged as counts) and `TestPrivateDataNotTracked` (git must not track `testdata/private/`).
 - Optional: DuckDB check in CI (`duckdb -c "select count(*) from 'out.parquet'"`) as an independent reader.
 
 ---
