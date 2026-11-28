@@ -7,7 +7,7 @@ Ordered task list for the Ralph loop. One item per iteration. `[ ]` open, `[x]` 
 - [x] `cmd/guv2parquet` with cobra: commands `convert`, `inspect`, `validate` (stubs only allowed here, returning "not implemented" errors with tests); run `go mod tidy` (deps become direct)
 
 ## M1 Excel reading
-- [ ] `internal/excel`: load workbook via excelize; per cell: cached value, formula, type, style (bold, fill colour, borders, indent), comment; merged ranges
+- [x] `internal/excel`: load workbook via excelize; per cell: cached value, formula, type, style (bold, fill colour, borders, indent), comment; merged ranges
 - [ ] `internal/layout`: auto-detect header row, code column, text column, value columns; parse header `Name (PC 1000)` → entity_code/entity_name; classify column_type (`entity`/`elimination`/`consolidated`)
 - [ ] `inspect` prints detected layout + first rows; test against `testdata/GuV_Beispiel.xlsx`
 
