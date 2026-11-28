@@ -160,7 +160,7 @@ make check-parquet FILE=out/guv.parquet
 # = duckdb -bail -cmd "CREATE VIEW guv AS SELECT * FROM read_parquet('out/guv.parquet')" < scripts/duckdb-check.sql
 ```
 
-`go test` also converts the reference workbook and checks the script plus the golden facts through the DuckDB CLI (skipped when `duckdb` is not installed; CI installs DuckDB v1.5.5 and requires it). This independent reader is what caught a mis-encoded DATE column that a write/read round trip with the same library could not see.
+`go test` also converts the reference workbook and checks the script plus the golden facts through the DuckDB CLI (skipped when `duckdb` is not installed; CI installs DuckDB v1.5.6 and requires it). This independent reader is what caught a mis-encoded DATE column that a write/read round trip with the same library could not see.
 
 ## Validation
 
