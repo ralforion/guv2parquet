@@ -37,7 +37,7 @@ type analysis struct {
 // analyze runs the whole pipeline except writing, logs every finding on
 // stderr and writes the report CSV if requested. The config supplies the
 // layout, hierarchy, value, manual-detection, validation and meta options.
-func analyze(cmd *cobra.Command, in, sheet, report string, cfg *config.Config, meta flatten.Meta) (*analysis, error) {
+func analyze(log *slog.Logger, in, sheet, report string, cfg *config.Config, meta flatten.Meta) (*analysis, error) {
 	p, err := loadAndParse(in, sheet, cfg)
 	if err != nil {
 		return nil, err
@@ -51,7 +51,7 @@ func analyze(cmd *cobra.Command, in, sheet, report string, cfg *config.Config, m
 	meta.UnitFactor, meta.Currency = cfg.Meta.UnitFactor, cfg.Meta.Currency
 	res := flatten.Flatten(p.sheet, p.layout, p.tree, meta)
 	rep := validate.Validate(validate.Input{Layout: p.layout, Tree: p.tree, Records: res.Records, Issues: res.Issues}, vopts)
-	logFindings(slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), nil)), rep)
+	logFindings(log, rep)
 	if report != "" {
 		if err := writer.WriteFileAtomic(report, func(w io.Writer) error { return validate.WriteReportCSV(w, rep) }); err != nil {
 			return nil, fmt.Errorf("--report: %w", err)
@@ -105,7 +105,23 @@ func runConvert(cmd *cobra.Command, o *convertOptions) error {
 	if !cmd.Flags().Changed("scenario") && cfg.Meta.Scenario != "" {
 		scenario = cfg.Meta.Scenario
 	}
-	a, err := analyze(cmd, o.in, o.sheet, o.report, cfg, flatten.Meta{Period: period, Scenario: scenario, LoadTS: now()})
+	meta := flatten.Meta{Period: period, Scenario: scenario, LoadTS: now()} // one load_ts for the whole run
+	files, batch, err := expandInputs(o.in)
+	if err != nil {
+		return fmt.Errorf("convert: %w", err)
+	}
+	if batch {
+		return runConvertBatch(cmd, o, cfg, files, meta)
+	}
+	if o.merge {
+		return fmt.Errorf("convert: --merge needs several inputs (a glob for --in)")
+	}
+	out := o.out
+	if isDir(out) { // an existing directory: <dir>/<input name>.parquet
+		out = outName(out, o.in, ".parquet")
+	}
+	log := slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), nil))
+	a, err := analyze(log, o.in, o.sheet, o.report, cfg, meta)
 	if err != nil {
 		return err
 	}
@@ -113,32 +129,48 @@ func runConvert(cmd *cobra.Command, o *convertOptions) error {
 	// --strict, errors do: then no output file is written (PLAN §6).
 	if o.strict && a.report.Errors() > 0 {
 		printValidationSummary(cmd, a.report, o.report)
-		return fmt.Errorf("convert: %w; %s not written", strictError(a.report), o.out)
+		return fmt.Errorf("convert: %w; %s not written", strictError(a.report), out)
 	}
-	if err := writer.WriteParquetFile(o.out, a.result.Records); err != nil {
+	if err := writeOutputs(out, o.csv, a.result.Records); err != nil {
 		return fmt.Errorf("convert: %w", err)
 	}
-	if o.csv != "" {
-		if err := writer.WriteCSVFile(o.csv, a.result.Records); err != nil {
-			return fmt.Errorf("convert --csv: %w", err)
-		}
-	}
-	count := map[string]int{}
-	for _, r := range a.result.Records {
-		count[r.RecordType]++
-	}
-	fmt.Fprintf(cmd.OutOrStdout(), "wrote %s: %d records (%d value, %d calc_component, %d thereof) from %s, sheet %s\n",
-		o.out, len(a.result.Records), count[model.RecordValue], count[model.RecordCalcComponent], count[model.RecordThereof],
-		filepath.Base(o.in), a.sheet.Name)
-	if o.csv != "" {
-		fmt.Fprintf(cmd.OutOrStdout(), "wrote %s (CSV)\n", o.csv)
-	}
+	printWritten(cmd, out, o.csv, a.result.Records, filepath.Base(o.in), a.sheet.Name)
 	printManualSummary(cmd, a.result.Manual)
 	printValidationSummary(cmd, a.report, o.report)
 	return nil
 }
 
-// runValidate runs the pipeline and the checks without writing output.
+// writeOutputs writes the Parquet file and, if requested, the CSV.
+func writeOutputs(out, csv string, recs []model.Record) error {
+	if err := writer.WriteParquetFile(out, recs); err != nil {
+		return err
+	}
+	if csv != "" {
+		if err := writer.WriteCSVFile(csv, recs); err != nil {
+			return fmt.Errorf("--csv: %w", err)
+		}
+	}
+	return nil
+}
+
+func printWritten(cmd *cobra.Command, out, csv string, recs []model.Record, file, sheet string) {
+	count := map[string]int{}
+	for _, r := range recs {
+		count[r.RecordType]++
+	}
+	from := file
+	if sheet != "" {
+		from += ", sheet " + sheet
+	}
+	fmt.Fprintf(cmd.OutOrStdout(), "wrote %s: %d records (%d value, %d calc_component, %d thereof) from %s\n",
+		out, len(recs), count[model.RecordValue], count[model.RecordCalcComponent], count[model.RecordThereof], from)
+	if csv != "" {
+		fmt.Fprintf(cmd.OutOrStdout(), "wrote %s (CSV)\n", csv)
+	}
+}
+
+// runValidate runs the pipeline and the checks without writing output; --in
+// may be a glob (one report per input in the --report directory).
 func runValidate(cmd *cobra.Command, o *validateOptions) error {
 	cfg, err := loadConfig(o.config)
 	if err != nil {
@@ -148,16 +180,45 @@ func runValidate(cmd *cobra.Command, o *validateOptions) error {
 	if cfg.Meta.Scenario != "" {
 		scenario = cfg.Meta.Scenario
 	}
-	a, err := analyze(cmd, o.in, o.sheet, o.report, cfg, flatten.Meta{Period: cfg.Period(), Scenario: scenario, LoadTS: now()})
+	files, batch, err := expandInputs(o.in)
 	if err != nil {
-		return err
+		return fmt.Errorf("validate: %w", err)
 	}
-	fmt.Fprintf(cmd.OutOrStdout(), "validated %s, sheet %s: %d positions × %d value columns\n",
-		filepath.Base(o.in), a.sheet.Name, len(a.tree.Nodes), len(a.layout.ValueCols))
-	printManualSummary(cmd, a.result.Manual)
-	printValidationSummary(cmd, a.report, o.report)
-	if o.strict && a.report.Errors() > 0 {
-		return fmt.Errorf("validate: %w", strictError(a.report))
+	if batch && o.report != "" && strings.EqualFold(filepath.Ext(o.report), ".csv") {
+		return fmt.Errorf("validate: --report must be a directory when --in matches several files")
+	}
+	var failed []string
+	for _, in := range files {
+		log := slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), nil))
+		report := o.report
+		if batch {
+			log = log.With("file", filepath.Base(in))
+			if report != "" {
+				report = outName(o.report, in, ".report.csv")
+			}
+		}
+		a, err := analyze(log, in, o.sheet, report, cfg, flatten.Meta{Period: cfg.Period(), Scenario: scenario, LoadTS: now()})
+		if err != nil {
+			if !batch {
+				return err
+			}
+			log.Error(err.Error())
+			failed = append(failed, filepath.Base(in))
+			continue
+		}
+		fmt.Fprintf(cmd.OutOrStdout(), "validated %s, sheet %s: %d positions × %d value columns\n",
+			filepath.Base(in), a.sheet.Name, len(a.tree.Nodes), len(a.layout.ValueCols))
+		printManualSummary(cmd, a.result.Manual)
+		printValidationSummary(cmd, a.report, report)
+		if o.strict && a.report.Errors() > 0 {
+			if !batch {
+				return fmt.Errorf("validate: %w", strictError(a.report))
+			}
+			failed = append(failed, filepath.Base(in))
+		}
+	}
+	if len(failed) > 0 {
+		return fmt.Errorf("validate: %d of %d files failed: %s", len(failed), len(files), strings.Join(failed, ", "))
 	}
 	return nil
 }

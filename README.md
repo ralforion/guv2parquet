@@ -37,9 +37,16 @@ wrote out/report.csv (validation report, 1 findings)
 
 | Command | Flags | What it does |
 |---|---|---|
-| `convert` | `--in` (req.), `--out` (req.), `--config`, `--sheet`, `--period YYYY-MM-DD`, `--scenario` (default `ACT`), `--csv`, `--report`, `--strict` | Full pipeline; writes Parquet (Snappy, written atomically), optionally the records as CSV and the validation report |
+| `convert` | `--in` (req., file or glob), `--out` (req.), `--config`, `--sheet`, `--period YYYY-MM-DD`, `--scenario` (default `ACT`), `--csv`, `--report`, `--strict`, `--merge` | Full pipeline; writes Parquet (Snappy, written atomically), optionally the records as CSV and the validation report |
 | `inspect` | `--in` (req.), `--config`, `--sheet`, `--rows N` (default 20, 0 = all), `--write-config` | Prints layout, value columns, first data rows, hierarchy, the decision for every unnumbered row, calc-total definitions and warnings; `--write-config` freezes the detection as YAML |
-| `validate` | `--in` (req.), `--config`, `--sheet`, `--report`, `--strict` | Same pipeline and checks, writes nothing but the report |
+| `validate` | `--in` (req., file or glob), `--config`, `--sheet`, `--report`, `--strict` | Same pipeline and checks, writes nothing but the report |
+
+**Batch:** `--in "input/*.xlsx"` converts every match (sorted; Excel lock files `~$…` are skipped) with one config and one `load_ts`: one Parquet per input into the `--out` directory (`--csv` likewise), or with `--merge` all records into the one `--out` file (`source_file` tells them apart). `--report` is then a directory with one `<input>.report.csv` each. Without `--merge` a broken file does not stop the others (exit code 1 at the end, the failed files listed); with `--merge` any failure — or a `--strict` error — writes nothing. A single `--in` file with an existing directory as `--out` writes `<dir>/<input>.parquet`.
+
+```bash
+guv2parquet convert --in "input/GuV_2026-*.xlsx" --out out/                          # out/GuV_2026-09.parquet, …
+guv2parquet convert --in "input/GuV_2026-*.xlsx" --merge --out out/guv_2026.parquet  # one file
+```
 
 Exit code is 0 unless something fails. **Inconsistent sheets still convert**: all findings are logged on stderr (one structured line each) and summarised; with `--strict`, *errors* (not warnings) give exit code 1 and `convert` writes no output file (the `--report` is still written).
 

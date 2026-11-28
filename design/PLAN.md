@@ -398,6 +398,7 @@ guv2parquet validate --in GuV.xlsx --config …   # validation only, no output
 ```
 
 Batch: accept a glob (`--in "input/*.xlsx"`), one Parquet per file, or `--merge` into one file.
+Implemented: matches sorted, Excel lock files (`~$…`) skipped, one config and one `load_ts` per run; without `--merge` `--out` / `--csv` / `--report` are directories (`<input>.parquet`, `<input>.csv`, `<input>.report.csv`), a failing file is logged and listed (exit 1) while the others are converted; with `--merge` everything goes into the one `--out` file and any failure or `--strict` error writes nothing. `validate` accepts globs the same way; `inspect` reads one file.
 
 ---
 

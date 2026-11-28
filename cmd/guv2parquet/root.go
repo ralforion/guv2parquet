@@ -16,7 +16,7 @@ type commonOptions struct {
 
 func (o *commonOptions) register(cmd *cobra.Command) {
 	f := cmd.Flags()
-	f.StringVar(&o.in, "in", "", "input .xlsx file (required)")
+	f.StringVar(&o.in, "in", "", "input .xlsx file, or a glob like \"input/*.xlsx\" (convert, validate) (required)")
 	f.StringVar(&o.config, "config", "", "optional YAML layout config (overrides auto-detection)")
 	f.StringVar(&o.sheet, "sheet", "", "sheet name (default: first sheet or config)")
 	_ = cmd.MarkFlagRequired("in")
@@ -30,6 +30,7 @@ type convertOptions struct {
 	report   string
 	csv      string
 	strict   bool
+	merge    bool
 }
 
 type inspectOptions struct {
@@ -86,6 +87,7 @@ func newConvertCmd() *cobra.Command {
 	f.StringVar(&o.report, "report", "", "write validation report CSV to this path")
 	f.StringVar(&o.csv, "csv", "", "also write records as CSV (debugging)")
 	f.BoolVar(&o.strict, "strict", false, "exit non-zero on validation errors")
+	f.BoolVar(&o.merge, "merge", false, "with a glob for --in: write all inputs into the one --out file")
 	_ = cmd.MarkFlagRequired("out")
 	return cmd
 }

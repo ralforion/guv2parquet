@@ -159,7 +159,6 @@ func TestConvertErrors(t *testing.T) {
 		{"bad scenario", []string{"--scenario", "ACT 2"}, `invalid --scenario "ACT 2"`},
 		{"missing config", []string{"--config", "c.yaml"}, "read config: open c.yaml"},
 		{"unknown sheet", []string{"--sheet", "Nope"}, "sheet not found"},
-		{"output is a directory", []string{"--out", dir}, "move output into place"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

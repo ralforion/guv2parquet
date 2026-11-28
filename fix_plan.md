@@ -52,7 +52,8 @@ Ordered task list for the Ralph loop. One item per iteration. `[ ]` open, `[x]` 
 - [x] Depth from indent / leading spaces for sheets without numbering (PLAN §4.2 fallback, `label.depth_from: code | indent | spaces`)
 - [x] Footer options (PLAN §4.3 steps 3, 6): `sort_order` at the footer row (configurable), and Σ children for captions without values and without footer (behind an option)
 - [x] Per-node `sign` override in the config (PLAN §6 "sign conventions", §9.5): expenses shown positive but subtracted
-- [ ] Batch (PLAN §7): `--in` glob, one Parquet per file, or `--merge` into one file
+- [x] Batch (PLAN §7): `--in` glob, one Parquet per file, or `--merge` into one file
+- [ ] Real-file smoke test (PLAN §11): `go test` converts and validates every workbook in the gitignored `testdata/private/` when present (skipped otherwise); never commits or prints customer data
 
 ## Open questions
 - Release (PLAN M7: goreleaser binaries, tag `v0.1.0`): publishing a tag/release is your call — should I set up goreleaser and tag, or leave releases to you?
