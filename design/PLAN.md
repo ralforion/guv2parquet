@@ -346,8 +346,13 @@ Run after flattening; output a report (console summary + `--report report.csv`).
 | Entity header empty or duplicate | error |
 | Row count sanity: `value` rows = nodes × companies; `calc_component` rows = Σ components of all calc totals | error |
 | `calc_component` rows reference existing sections / calc totals; no cycles | error |
+| **Column totals** (horizontal sum check): consolidated column ≈ Σ entity + elimination columns, `sum` column ≈ Σ entity columns, per position (tolerance 0.5) | warning |
+| **Net zero**: positions matching `(?i)umlage\|allocation` (allocations, §2.3 #8) ≈ 0 in the consolidated column (else Σ entity + elimination) | warning |
+| Cell values: `n/a`-like text, formula without cached value | warning |
 
 The rollup check is a nice by-product: it makes manual corrections that break the totals visible.
+
+**Inconsistent sheets still convert** (decided 2026-11-28): all sum/total checks (rollup, column totals, calc totals, net zero) are warnings and only logged; `convert` always writes the file and logs every finding on stderr (one structured line each) plus a summary. `--strict` makes the exit code ≠ 0 on *errors* only, never on warnings.
 
 ---
 

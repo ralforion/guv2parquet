@@ -32,8 +32,8 @@ Ordered task list for the Ralph loop. One item per iteration. `[ ]` open, `[x]` 
 - [x] Round-trip test (write → read → compare) and `convert` end-to-end test on the test file
 
 ## M5 Validation
-- [ ] All checks of PLAN §6 (thereof rows excluded from rollup/calc checks); golden: 0 rollup deviations, 0 calc-total deviations, 1 warning (Konzernumlagen not netting to 0)
-- [ ] `--report` (CSV) and `--strict` exit code for `convert` and `validate` (both reject the flags with "not implemented" until then; `validate` is still a stub)
+- [x] All checks of PLAN §6 (thereof rows excluded from rollup/calc checks); golden: 0 rollup deviations, 0 calc-total deviations, 1 warning (Konzernumlagen not netting to 0); + column-total (horizontal sum) check, warnings only (user request)
+- [ ] `--report` (CSV of `validate.Report`) and `--strict` exit code (errors only) for `convert` and `validate`; `validate` command runs the pipeline without writing (convert already logs findings) (both reject the flags with "not implemented" until then; `validate` is still a stub)
 
 ## M6 Manual corrections
 - [ ] `is_manual` detection (constant among formulas, fill colour, comment) with synthetic fixture

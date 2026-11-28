@@ -64,11 +64,14 @@ func TestConvertEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("convert: %v\n%s", err, stderr)
 	}
-	if !strings.Contains(stdout, "176 records (162 value, 14 calc_component, 0 thereof) from GuV_Beispiel.xlsx, sheet GuV; 0 warnings") {
+	if !strings.Contains(stdout, "176 records (162 value, 14 calc_component, 0 thereof) from GuV_Beispiel.xlsx, sheet GuV") ||
+		!strings.Contains(stdout, "validation: 0 errors, 1 warnings (rollup 0, column_total 0, calc_total 0)") {
 		t.Errorf("summary = %q", stdout)
 	}
-	if stderr != "" {
-		t.Errorf("stderr = %q, want no warnings", stderr)
+	// the only finding: Konzernumlagen do not net to 0 (PLAN §2.3 #8)
+	if lines := strings.Split(strings.TrimSpace(stderr), "\n"); len(lines) != 1 ||
+		!strings.Contains(lines[0], "level=WARN") || !strings.Contains(lines[0], "check=net_zero") || !strings.Contains(lines[0], "cell=H23") {
+		t.Errorf("stderr = %q, want the Konzernumlagen warning only", stderr)
 	}
 	recs, err := parquet.ReadFile[model.Record](out)
 	if err != nil {
@@ -108,28 +111,37 @@ func TestConvertEndToEnd(t *testing.T) {
 	}
 }
 
-func TestConvertWarningsOnStderr(t *testing.T) {
+// TestConvertInconsistentSheet: findings (errors too) are only logged; the
+// file is written anyway.
+func TestConvertInconsistentSheet(t *testing.T) {
 	p := writeWorkbook(t, [][]any{
-		{"Nr", "Text", "C100 Alpha"},
-		{"1", "Umsatz", 10},
-		{"1.1.1", "Tief", "#REF!"},
+		{"Nr", "Text", "C100 Alpha", "C200 Beta", "Gesamt"},
+		{"1", "Umsatz", 100, 50, 151}, // Gesamt off by 1
+		{"1.1", "Inland", 60, 30, 90},
+		{"1.2", "Ausland", 30, 20, 50}, // C2 100 ≠ 60 + 30
+		{"2.1.1", "Tief", "#REF!", 1, 1},
 	})
 	out := filepath.Join(t.TempDir(), "w.parquet")
 	stdout, stderr, err := runCLI(t, "convert", "--in", p, "--out", out)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"level=WARN", "parent gap", "cell=A3", "value cell not usable as a number", "status=error", "raw=#REF!"} {
+	for _, want := range []string{
+		`level=ERROR msg="Excel error value #REF!" check=cell_value cell=C5`,
+		"level=WARN msg=\"parent gap: position 2.1 has no parent row 2; virtual parent created\" check=hierarchy cell=A5",
+		"check=rollup cell=C2", "expected=90.0000 actual=100.0000",
+		"check=column_total cell=E2", "expected=150.0000 actual=151.0000",
+	} {
 		if !strings.Contains(stderr, want) {
 			t.Errorf("stderr lacks %q:\n%s", want, stderr)
 		}
 	}
-	if !strings.Contains(stdout, "; 2 warnings") {
+	if !strings.Contains(stdout, "validation: 1 errors, ") || !strings.Contains(stdout, "rollup 2, column_total 1") {
 		t.Errorf("summary = %q", stdout)
 	}
 	recs, err := parquet.ReadFile[model.Record](out)
-	if err != nil || len(recs) != 3 || recs[0].Period != nil || recs[0].Scenario != "ACT" {
-		t.Errorf("records = %d, %v (period %v, scenario %q)", len(recs), err, recs[0].Period, recs[0].Scenario)
+	if err != nil || len(recs) != 18 || recs[0].Period != nil || recs[0].Scenario != "ACT" {
+		t.Errorf("records = %d, %v", len(recs), err)
 	}
 }
 

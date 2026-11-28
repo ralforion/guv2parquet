@@ -11,6 +11,7 @@ import (
 
 	"github.com/ralforion/guv2parquet/internal/flatten"
 	"github.com/ralforion/guv2parquet/internal/model"
+	"github.com/ralforion/guv2parquet/internal/validate"
 	"github.com/ralforion/guv2parquet/internal/writer"
 )
 
@@ -51,13 +52,10 @@ func runConvert(cmd *cobra.Command, o *convertOptions) error {
 		Values:      flatten.DefaultValueOptions(),
 	})
 
-	log := slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), nil))
-	for _, w := range p.tree.Warnings {
-		log.Warn(w.Message, "cell", w.Ref)
-	}
-	for _, is := range res.Issues {
-		log.Warn("value cell not usable as a number", "cell", is.Ref, "status", is.Status, "raw", is.Raw, "position", is.Node.Label)
-	}
+	// Validation only logs: inconsistent sheets (rollups, calc totals, column
+	// totals that don't add up) are still converted.
+	rep := validate.Validate(validate.Input{Layout: p.layout, Tree: p.tree, Records: res.Records, Issues: res.Issues}, validate.DefaultOptions())
+	logFindings(slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), nil)), rep)
 
 	if err := writer.WriteParquetFile(o.out, res.Records); err != nil {
 		return fmt.Errorf("convert: %w", err)
@@ -71,11 +69,30 @@ func runConvert(cmd *cobra.Command, o *convertOptions) error {
 	for _, r := range res.Records {
 		count[r.RecordType]++
 	}
-	fmt.Fprintf(cmd.OutOrStdout(), "wrote %s: %d records (%d value, %d calc_component, %d thereof) from %s, sheet %s; %d warnings\n",
+	fmt.Fprintf(cmd.OutOrStdout(), "wrote %s: %d records (%d value, %d calc_component, %d thereof) from %s, sheet %s\n",
 		o.out, len(res.Records), count[model.RecordValue], count[model.RecordCalcComponent], count[model.RecordThereof],
-		filepath.Base(o.in), p.sheet.Name, len(p.tree.Warnings)+len(res.Issues))
+		filepath.Base(o.in), p.sheet.Name)
+	fmt.Fprintf(cmd.OutOrStdout(), "validation: %d errors, %d warnings (rollup %d, column_total %d, calc_total %d)\n",
+		rep.Errors(), rep.Warnings(), rep.Count("", validate.CheckRollup), rep.Count("", validate.CheckColumnTotal), rep.Count("", validate.CheckCalcTotal))
 	if o.csv != "" {
 		fmt.Fprintf(cmd.OutOrStdout(), "wrote %s (CSV)\n", o.csv)
 	}
 	return nil
+}
+
+// logFindings writes every finding as one structured log line (errors first).
+func logFindings(log *slog.Logger, rep *validate.Report) {
+	for _, f := range rep.Sorted() {
+		attrs := []any{"check", f.Check}
+		for _, kv := range [][2]string{{"cell", f.Cell}, {"position", f.Position}, {"entity", f.Entity}, {"expected", f.Expected}, {"actual", f.Actual}} {
+			if kv[1] != "" {
+				attrs = append(attrs, kv[0], kv[1])
+			}
+		}
+		if f.Severity == validate.Error {
+			log.Error(f.Message, attrs...)
+		} else {
+			log.Warn(f.Message, attrs...)
+		}
+	}
 }
