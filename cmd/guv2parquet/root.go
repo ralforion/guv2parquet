@@ -127,10 +127,6 @@ func newValidateCmd() *cobra.Command {
 	return cmd
 }
 
-func runConvert(_ *cobra.Command, _ *convertOptions) error {
-	return fmt.Errorf("convert: %w", errNotImplemented)
-}
-
 func runValidate(_ *cobra.Command, _ *validateOptions) error {
 	return fmt.Errorf("validate: %w", errNotImplemented)
 }

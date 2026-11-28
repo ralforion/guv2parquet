@@ -62,10 +62,10 @@ type Record struct {
 	Value    *[16]byte `parquet:"value,decimal(4:38),optional"`
 	ValueRaw *string   `parquet:"value_raw,optional"`
 
-	UnitFactor int32      `parquet:"unit_factor"`
-	Currency   *string    `parquet:"currency,optional"`
-	Period     *time.Time `parquet:"period,date,optional"`
-	Scenario   string     `parquet:"scenario"`
+	UnitFactor int32   `parquet:"unit_factor"`
+	Currency   *string `parquet:"currency,optional"`
+	Period     *int32  `parquet:"period,date,optional"` // days since 1970-01-01 (see Date); parquet-go v0.32.1 mis-encodes time.Time dates
+	Scenario   string  `parquet:"scenario"`
 
 	IsFormula bool    `parquet:"is_formula"`
 	Formula   *string `parquet:"formula,optional"`
@@ -114,6 +114,22 @@ func (r *Record) SetGrouping(depth int, rolledUp bool) {
 	flags, id := Grouping(depth, rolledUp)
 	r.GroupingLvl1, r.GroupingLvl2, r.GroupingLvl3, r.GroupingLvl4 = flags[0], flags[1], flags[2], flags[3]
 	r.GroupingID = id
+}
+
+// Date returns d's calendar date (in d's location) as days since 1970-01-01,
+// the Parquet DATE encoding; nil for nil.
+func Date(d *time.Time) *int32 {
+	if d == nil {
+		return nil
+	}
+	y, m, day := d.Date()
+	days := int32(time.Date(y, m, day, 0, 0, 0, 0, time.UTC).Unix() / 86400)
+	return &days
+}
+
+// DateFromDays is the inverse of Date (midnight UTC).
+func DateFromDays(days int32) time.Time {
+	return time.Unix(int64(days)*86400, 0).UTC()
 }
 
 // Str returns a pointer to s.

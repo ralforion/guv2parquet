@@ -28,7 +28,7 @@ func TestWriteCSV(t *testing.T) {
 		PositionName: `Roh-, Hilfs- "und" Betriebsstoffe`, Depth: 2, NodeType: model.NodeLeaf, IsLeaf: true,
 		SortOrder: 10, RecordType: model.RecordValue, EntityCode: model.Str("PC 1000"),
 		Value: model.MustParseDecimal("-7250000.5").Ptr16(), ValueRaw: model.Str("(7.250.000,5)"),
-		UnitFactor: 1000, Period: &period, Scenario: "ACT", IsFormula: true, Formula: model.Str("SUM(C10:G10)"),
+		UnitFactor: 1000, Period: model.Date(&period), Scenario: "ACT", IsFormula: true, Formula: model.Str("SUM(C10:G10)"),
 		SourceFile: "a,b.xlsx", SourceSheet: "GuV", SourceCell: model.Str("H10"),
 		LoadTS: time.Date(2026, 11, 28, 21, 30, 15, 123456789, time.FixedZone("CET", 3600)),
 	}

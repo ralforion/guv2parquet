@@ -29,11 +29,11 @@ Ordered task list for the Ralph loop. One item per iteration. `[ ]` open, `[x]` 
 
 ## M4 Parquet
 - [x] `internal/writer`: parquet-go, Snappy, flat schema only, timestamps in millis, no unsigned ints, `value` as DECIMAL(38,4) (FIXED_LEN_BYTE_ARRAY(16), scale 4)
-- [ ] Round-trip test (write → read → compare) and `convert` end-to-end test on the test file
+- [x] Round-trip test (write → read → compare) and `convert` end-to-end test on the test file
 
 ## M5 Validation
 - [ ] All checks of PLAN §6 (thereof rows excluded from rollup/calc checks); golden: 0 rollup deviations, 0 calc-total deviations, 1 warning (Konzernumlagen not netting to 0)
-- [ ] `--report` (CSV) and `--strict` exit code
+- [ ] `--report` (CSV) and `--strict` exit code for `convert` and `validate` (both reject the flags with "not implemented" until then; `validate` is still a stub)
 
 ## M6 Manual corrections
 - [ ] `is_manual` detection (constant among formulas, fill colour, comment) with synthetic fixture

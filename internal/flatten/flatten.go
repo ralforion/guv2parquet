@@ -92,7 +92,7 @@ func nodeRecord(n *hierarchy.Node, m Meta) model.Record {
 		RecordType:   model.RecordValue,
 		UnitFactor:   m.UnitFactor,
 		Currency:     model.StrOrNil(m.Currency),
-		Period:       m.Period,
+		Period:       model.Date(m.Period),
 		Scenario:     m.Scenario,
 		SourceFile:   m.SourceFile,
 		SourceSheet:  m.SourceSheet,

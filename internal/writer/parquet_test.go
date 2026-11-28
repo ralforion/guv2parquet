@@ -20,7 +20,7 @@ func sampleRecords() []model.Record {
 	ts := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
 	leaf := model.Record{PositionName: "Inland", Depth: 2, NodeType: model.NodeLeaf, IsLeaf: true, SortOrder: 3,
 		RecordType: model.RecordValue, EntityCode: model.Str("C100"), ColumnType: model.Str("entity"),
-		Value: model.MustParseDecimal("-1234.5678").Ptr16(), UnitFactor: 1, Period: &period, Scenario: "ACT",
+		Value: model.MustParseDecimal("-1234.5678").Ptr16(), UnitFactor: 1, Period: model.Date(&period), Scenario: "ACT",
 		SourceFile: "x.xlsx", SourceSheet: "GuV", SourceCell: model.Str("C3"), LoadTS: ts}
 	leaf.SetLevels([]string{"1 Umsatz", "1.1 Inland"}, []string{"1", "1.1"})
 	agg := leaf

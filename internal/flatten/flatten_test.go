@@ -110,7 +110,7 @@ func TestFlattenReferenceGoldenFacts(t *testing.T) {
 		"value":         {val(e), "4140000.0000"},
 		"formula":       {fmt.Sprint(e.IsFormula, " ", str(e.Formula)), "true C8+C9+C12+C15"},
 		"source":        {e.SourceFile + "!" + e.SourceSheet + "!" + str(e.SourceCell), "GuV_Beispiel.xlsx!GuV!C18"},
-		"meta":          {fmt.Sprint(e.UnitFactor, str(e.Currency), e.Scenario, e.Period.Format("2006-01-02")), "1EURACT2026-10-31"},
+		"meta":          {fmt.Sprint(e.UnitFactor, str(e.Currency), e.Scenario, model.DateFromDays(*e.Period).Format("2006-01-02")), "1EURACT2026-10-31"},
 		"load_ts":       {e.LoadTS.Format(time.RFC3339Nano), "2026-11-28T20:30:15.123Z"},
 		"total_pos":     {str(e.TotalPosition), "<nil>"},
 	}

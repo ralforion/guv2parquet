@@ -3,6 +3,7 @@ package model
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/parquet-go/parquet-go"
 	"github.com/parquet-go/parquet-go/format"
@@ -120,7 +121,7 @@ func TestSchema(t *testing.T) {
 	if _, ok := logical(byName["period"]).(*format.DateType); !ok {
 		t.Errorf("period type = %v, want DATE", byName["period"].Type())
 	}
-	for _, name := range []string{"depth", "grouping_id", "comp_sign", "unit_factor"} {
+	for _, name := range []string{"depth", "grouping_id", "comp_sign", "unit_factor", "period"} {
 		if k := byName[name].Type().Kind(); k != parquet.Int32 {
 			t.Errorf("%s kind = %v, want INT32", name, k)
 		}
@@ -133,4 +134,26 @@ func logical(f parquet.Field) format.LogicalTypeValue {
 		return lt.Value
 	}
 	return nil
+}
+
+func TestDate(t *testing.T) {
+	cet := time.FixedZone("CET", 3600)
+	tests := []struct {
+		in   time.Time
+		days int32
+	}{
+		{time.Date(1970, 1, 1, 0, 0, 0, 0, time.UTC), 0},
+		{time.Date(2026, 10, 31, 0, 0, 0, 0, time.UTC), 20757},
+		{time.Date(2026, 10, 31, 0, 30, 0, 0, cet), 20757}, // the calendar date counts, not the UTC instant
+		{time.Date(1969, 12, 31, 23, 0, 0, 0, time.UTC), -1},
+	}
+	for _, tt := range tests {
+		d := Date(&tt.in)
+		if *d != tt.days || DateFromDays(*d).Format(time.DateOnly) != tt.in.Format(time.DateOnly) {
+			t.Errorf("Date(%v) = %d (%s), want %d", tt.in, *d, DateFromDays(*d).Format(time.DateOnly), tt.days)
+		}
+	}
+	if Date(nil) != nil {
+		t.Error("Date(nil) must be nil")
+	}
 }

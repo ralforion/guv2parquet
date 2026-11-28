@@ -15,7 +15,7 @@ func TestCommands(t *testing.T) {
 		wantErrMsg string // substring of the error when set
 		wantOut    string // substring of stdout when set
 	}{
-		{name: "convert stub", args: []string{"convert", "--in", "a.xlsx", "--out", "a.parquet"}, wantErr: errNotImplemented},
+		{name: "convert missing file", args: []string{"convert", "--in", "a.xlsx", "--out", "a.parquet"}, wantErrMsg: "open workbook"},
 		{name: "convert all flags", args: []string{"convert", "--in", "a.xlsx", "--out", "a.parquet", "--config", "c.yaml",
 			"--sheet", "GuV", "--period", "2026-10-31", "--scenario", "PLAN", "--report", "r.csv", "--csv", "d.csv", "--strict"},
 			wantErr: errNotImplemented},

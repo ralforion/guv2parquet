@@ -28,3 +28,5 @@ Go CLI: hierarchical GuV Excel → flat Parquet for Dremio. Spec: `design/PLAN.m
 - `Row.Ref` (warnings, decisions) is the *code* cell (`A7`) even when the label text sits in column B; footer values come from `Node.ValueRow()`.
 - parquet-go v0.32: `decimal(4:38)` on `*[16]byte` = optional FIXED_LEN_BYTE_ARRAY(16); `LogicalType` is a union → type-switch `lt.Value` on `*format.DecimalType` etc.; `parquet.SchemaOf` panics on bad tags (`model.TestSchema` catches it).
 - Independent reader for manual checks: `duckdb -c "select ... from 'out/guv.parquet'"` (local CLI; reads value as decimal(38,4), load_ts as timestamptz); not used in `go test`.
+- parquet-go v0.32.1 writes `time.Time` fields tagged `date` wrongly (2026-10-31 → -361037824 days) → `Record.Period` is `*int32` days via `model.Date`; always check new logical types with DuckDB/pyarrow, a parquet-go round trip alone can hide such bugs.
+- `cmd/guv2parquet`: `now` is the load_ts clock (tests use `fixClock`); `convert --csv` output equals the golden CSV except `currency`.
