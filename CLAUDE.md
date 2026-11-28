@@ -1,0 +1,18 @@
+# CLAUDE.md — guv2parquet
+
+Go CLI: hierarchical GuV Excel → flat Parquet for Dremio. Spec: `design/PLAN.md`. Task list: `fix_plan.md`.
+
+## Commands
+- Build: `go build ./...`
+- Check: `go vet ./...`
+- Test: `go test ./...` (update golden files: `go test ./... -update`)
+- Run: `go run ./cmd/guv2parquet convert --in testdata/GuV_Beispiel.xlsx --out out/guv.parquet`
+
+## Conventions
+- Go ≥ 1.24, stdlib `log/slog`, errors wrapped with `%w`, no panics in library code.
+- Libraries: `github.com/xuri/excelize/v2`, `github.com/parquet-go/parquet-go`, `gopkg.in/yaml.v3`, `github.com/spf13/cobra`. Ask (via fix_plan "Open questions") before adding others.
+- Packages under `internal/` as in PLAN §3. Table-driven tests next to the code.
+- Synthetic test workbooks are generated in Go tests with excelize — never commit real customer data.
+- Read cached cell values; analyse formulas only in entity columns, never in the `Gesamt` column.
+
+## Learnings
