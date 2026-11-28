@@ -150,6 +150,9 @@ func TestParseErrors(t *testing.T) {
 		{"columns:\n  types: [a]", "must be a mapping"},
 		{"columns:\n  expect:\n    - {col: '1', header: x}", `"1" is no column letter`},
 		{"hierarchy:\n  max_levels: 5", "only 4 is supported"},
+		{"data:\n  label:\n    depth_from: tabs", `"tabs" is not one of code, indent, spaces`},
+		{"data:\n  label:\n    depth_from: indent", "needs data.label.code_col (the label column) and header.entity_code_row"},
+		{"header:\n  entity_code_row: 1\ndata:\n  label:\n    code_col: A\n    depth_from: spaces\nhierarchy:\n  code_regex: '^(\\d+) (.+)$'", "exclude each other"},
 		{"hierarchy:\n  code_regex: '^(.+)$'", "needs at least one code segment group"},
 		{"hierarchy:\n  code_regex: '('", "hierarchy.code_regex"},
 		{"hierarchy:\n  unnumbered: maybe", "hierarchy.unnumbered"},
@@ -220,6 +223,24 @@ func TestDataEndOptions(t *testing.T) {
 	ov, err := c.LayoutOverrides()
 	if err != nil || ov.LastRowMarker == nil || !ov.LastRowMarker.MatchString("Quelle: SAP") || ov.EmptyRowsEnd != 5 || ov.LastRow != 0 {
 		t.Errorf("overrides = %+v, %v", ov, err)
+	}
+}
+
+func TestDepthFromOption(t *testing.T) {
+	c, err := Parse([]byte("header:\n  entity_code_row: 1\ndata:\n  label:\n    code_col: A\n    depth_from: indent\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, _ := c.HierarchyOptions()
+	ov, _ := c.LayoutOverrides()
+	if h.DepthFrom != hierarchy.DepthFromIndent || ov.Codes == nil {
+		t.Fatalf("depth_from: hierarchy %q, layout code test %v", h.DepthFrom, ov.Codes != nil)
+	}
+	if o, x := ov.Codes("Umsatzerlöse"); o || !x {
+		t.Errorf("every label counts as a position row: %v %v", o, x)
+	}
+	if o, x := ov.Codes("  "); o || x {
+		t.Errorf("an empty label is no position: %v %v", o, x)
 	}
 }
 

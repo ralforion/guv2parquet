@@ -47,6 +47,7 @@ type Options struct {
 	Thereof     *regexp.Regexp     // unnumbered rows whose text matches become thereof nodes; nil = off
 	Codes       *CodePattern       // custom code parser (config code_regex); nil = built-in (PLAN §9.1)
 	SkipHidden  bool               // hidden data rows are left out (config data.skip_hidden, PLAN §4.4)
+	DepthFrom   string             // "" / "code" (default), "indent" or "spaces" (config data.label.depth_from)
 	Footer      FooterOptions      // totals at the end of a section (PLAN §4.3)
 	ValueSearch ValueSearchOptions // calc-total definitions from values (PLAN §4.5 step 3)
 	// CalcDefinitions are configured calc-total definitions (config
@@ -237,6 +238,11 @@ func BuildRows(rows []Row, opts Options) (*Tree, error) {
 	if len(rows) == 0 {
 		return nil, ErrNoRows
 	}
+	if opts.DepthFrom == DepthFromIndent || opts.DepthFrom == DepthFromSpaces {
+		if err := b.prepareDepths(rows); err != nil {
+			return nil, err
+		}
+	}
 	b.depths = make([]int, len(rows))
 	for i, r := range rows {
 		b.rowByNum[r.Row] = r
@@ -276,6 +282,7 @@ type builder struct {
 	byRow      map[int]*Node              // node row or footer row → node
 	rowByNum   map[int]Row                // input rows by row number
 	depths     []int                      // code depth per input row; 0 = unnumbered
+	synth      map[int]Code               // depth mode: positional code per row; nil = codes from the sheet
 	errs       []error
 }
 
@@ -315,8 +322,34 @@ func (b *builder) add(idx int, r Row) {
 		n.Parent = parent
 		parent.Children = append(parent.Children, n)
 	}
+	if b.synth != nil && b.siblingNamed(n) != nil {
+		// without codes, the label is the key: two siblings with one text would collide
+		b.fail(ErrDuplicate, r, "%q appears twice below the same parent (%s)", n.Name, b.siblingNamed(n).Ref)
+		return
+	}
 	b.push(n)
 	b.last = n
+}
+
+// siblingNamed returns an earlier sibling (same parent / level 1) of n with
+// the same name.
+func (b *builder) siblingNamed(n *Node) *Node {
+	var sibs []*Node
+	if n.Parent != nil {
+		sibs = n.Parent.Children[:len(n.Parent.Children)-1]
+	} else {
+		for _, x := range b.t.Nodes {
+			if x.Depth == 1 && x.Code != "" {
+				sibs = append(sibs, x)
+			}
+		}
+	}
+	for _, s := range sibs {
+		if foldName(s.Name) == foldName(n.Name) {
+			return s
+		}
+	}
+	return nil
 }
 
 // addThereof attaches a "davon" row to the position row above it, one level
@@ -357,6 +390,11 @@ func (b *builder) addThereof(r Row, name string) {
 // mode in one ("2.1 Text"). A split-mode code cell holding text is treated as
 // an unnumbered label.
 func (b *builder) parse(r Row) (Code, string, bool) {
+	if b.synth != nil { // depth from indent / spaces
+		name := collapseSpace(labelText(r))
+		c, ok := b.synth[r.Row]
+		return c, name, ok
+	}
 	if b.opts.Codes != nil {
 		return b.opts.Codes.Parse(strings.TrimSpace(r.Code + " " + r.Text))
 	}
@@ -486,8 +524,11 @@ func (b *builder) resolveKinds() {
 }
 
 func label(rawCode, text string) string {
-	if text == "" {
+	switch {
+	case text == "":
 		return rawCode
+	case rawCode == "": // positional code (depth from indent): the text alone
+		return text
 	}
 	return rawCode + " " + text
 }

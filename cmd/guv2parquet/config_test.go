@@ -276,3 +276,30 @@ func TestExampleConfig(t *testing.T) {
 		t.Fatalf("%d lines, golden %d", len(g), len(w))
 	}
 }
+
+func TestConvertDepthFromSpaces(t *testing.T) {
+	in := writeWorkbook(t, [][]any{
+		{"Position", "C100 Alpha"},
+		{"Umsatzerlöse", 100},
+		{"   Inland", 60},
+		{"   Ausland", 40},
+		{"Materialaufwand", -30},
+	})
+	cfg := writeFile(t, "spaces.yaml", "header:\n  entity_code_row: 1\ndata:\n  label:\n    code_col: A\n    depth_from: spaces\n")
+	out := filepath.Join(t.TempDir(), "s.parquet")
+	stdout, stderr, err := runCLI(t, "convert", "--in", in, "--config", cfg, "--out", out)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, stderr)
+	}
+	if !strings.Contains(stdout, "4 records (4 value") || !strings.Contains(stdout, "validation: 0 errors, 0 warnings") {
+		t.Errorf("stdout = %q\nstderr = %q", stdout, stderr)
+	}
+	recs, err := parquet.ReadFile[model.Record](out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := recs[1] // Inland
+	if *r.Lvl1 != "Umsatzerlöse" || *r.Lvl2 != "Inland" || *r.Lvl1Code != "1" || *r.Lvl2Code != "1.1" || r.PositionName != "Inland" || r.GroupingID != 0 || recs[0].GroupingID != 7 {
+		t.Errorf("Inland = lvl1 %s lvl2 %s codes %s/%s grouping %d; Umsatz grouping %d", *r.Lvl1, *r.Lvl2, *r.Lvl1Code, *r.Lvl2Code, r.GroupingID, recs[0].GroupingID)
+	}
+}

@@ -192,7 +192,7 @@ data:
   last_row: auto                # or a row number
   last_row_marker: '(?i)^quelle'   # auto: a footnote label ends the data area
   empty_rows_end: 3             # auto: this many empty rows end the data area
-  label: {mode: split, code_col: A, text_col: B}
+  label: {mode: split, code_col: A, text_col: B}   # + depth_from: indent | spaces for sheets without numbers
   value_cols: "C:H"
   skip_hidden: false            # true: hidden rows/columns are left out
 columns:

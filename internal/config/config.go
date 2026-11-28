@@ -58,9 +58,10 @@ type Data struct {
 
 // Label: where code and text are.
 type Label struct {
-	Mode    string `yaml:"mode,omitempty"` // combined | split
-	CodeCol string `yaml:"code_col,omitempty"`
-	TextCol string `yaml:"text_col,omitempty"`
+	Mode      string `yaml:"mode,omitempty"` // combined | split
+	CodeCol   string `yaml:"code_col,omitempty"`
+	TextCol   string `yaml:"text_col,omitempty"`
+	DepthFrom string `yaml:"depth_from,omitempty"` // code (default) | indent | spaces — sheets without numbering
 }
 
 // Columns: value-column selection and classification.
@@ -299,6 +300,15 @@ func (c *Config) Validate() error {
 		bad("data.empty_rows_end: must be >= 1")
 	}
 	oneOf("data.label.mode", c.Data.Label.Mode, "combined", "split")
+	oneOf("data.label.depth_from", c.Data.Label.DepthFrom, hierarchy.DepthFromCode, hierarchy.DepthFromIndent, hierarchy.DepthFromSpaces)
+	if c.depthMode() {
+		if c.Data.Label.CodeCol == "" || c.Header.EntityCodeRow == 0 {
+			bad("data.label.depth_from: %s needs data.label.code_col (the label column) and header.entity_code_row — without codes the layout cannot be detected", c.Data.Label.DepthFrom)
+		}
+		if c.Hierarchy.CodeRegex != "" {
+			bad("data.label.depth_from: %s and hierarchy.code_regex exclude each other", c.Data.Label.DepthFrom)
+		}
+	}
 	col("data.label.code_col", c.Data.Label.CodeCol)
 	col("data.label.text_col", c.Data.Label.TextCol)
 	if c.Data.Label.TextCol != "" && c.Data.Label.CodeCol == "" {
@@ -411,6 +421,10 @@ func colNumber(s string) int {
 	return n
 }
 
+func (c *Config) depthMode() bool {
+	return c.Data.Label.DepthFrom == hierarchy.DepthFromIndent || c.Data.Label.DepthFrom == hierarchy.DepthFromSpaces
+}
+
 // SelectSheet returns the configured sheet name for a workbook, "" if not set.
 func (c *Config) SelectSheet(names []string) (string, error) {
 	if c.SheetIndex != nil {
@@ -460,6 +474,9 @@ func (c *Config) LayoutOverrides() (layout.Overrides, error) {
 	for _, e := range c.Columns.Expect {
 		ov.Expect = append(ov.Expect, layout.ExpectedHeader{Col: colNumber(e.Col), Header: e.Header, Type: layout.ColumnType(e.Type)})
 	}
+	if c.depthMode() { // no codes: every labelled row is a position row for the data-row detection
+		ov.Codes = func(label string) (bool, bool) { return false, strings.TrimSpace(label) != "" }
+	}
 	if c.Hierarchy.CodeRegex != "" { // the custom codes also drive layout detection
 		p, err := hierarchy.NewCodePattern(c.Hierarchy.CodeRegex)
 		if err != nil {
@@ -484,6 +501,7 @@ func (c *Config) HierarchyOptions() (hierarchy.Options, error) {
 		o.GrandTotal = *h.GrandTotal
 	}
 	o.SkipHidden = c.Data.SkipHidden
+	o.DepthFrom = c.Data.Label.DepthFrom
 	if h.CodeRegex != "" {
 		p, err := hierarchy.NewCodePattern(h.CodeRegex)
 		if err != nil {

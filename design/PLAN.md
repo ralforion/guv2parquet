@@ -239,6 +239,7 @@ validation:
 7. Duplicate codes (manual rows copied with same number) → error with both cell refs.
 
 Fallback for sheets without numbering: derive depth from **cell indent** (`alignment.indent`) or leading spaces — behind a config switch (`label.depth_from: code | indent | spaces`).
+Implemented (`data.label.depth_from`): the distinct indent / leading-space values of the position rows, sorted, are levels 1–4 (any step width; more than 4 → error); calc totals by name, the grand total, "davon" rows and footer texts keep their rules. Positions get positional codes (`1`, `1.1`, `1.2`, `2`, …) for parents, calc-total components and `lvlN_code` — stable only as long as no rows are inserted — while labels stay plain text; two siblings with the same text are a duplicate error. Needs `data.label.code_col` and `header.entity_code_row` (layout detection is code-driven); excludes `code_regex`.
 
 ### 4.3 Totals at the end of a section
 

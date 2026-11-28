@@ -27,6 +27,9 @@ data:
     mode: split               # split = code column + text column | combined = "2.1 Text" in one cell
     code_col: A
     text_col: B
+    # depth_from: code          # code (default) | indent | spaces — for sheets without position numbers:
+    #                           # the level comes from the Excel indent / leading spaces of the label
+    #                           # (needs code_col = label column and header.entity_code_row)
   value_cols: "C:H"           # every column in the range is a value column (minus columns.skip)
   skip_hidden: false          # true: hidden rows and columns are left out
 
