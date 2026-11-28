@@ -3,6 +3,7 @@ package hierarchy
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/ralforion/guv2parquet/internal/excel"
@@ -20,7 +21,12 @@ const (
 	Aggregate  NodeType = "aggregate"
 	CalcTotal  NodeType = "calc_total"
 	GrandTotal NodeType = "grand_total"
+	Thereof    NodeType = "thereof" // "davon" row, record_type = thereof (PLAN §9.9)
 )
+
+// DefaultThereofPattern matches informational "davon"/"nachrichtlich" rows
+// (config key hierarchy.skip_rows_regex).
+const DefaultThereofPattern = `(?i)^\s*(davon|nachrichtlich)`
 
 // UnnumberedPolicy says what happens to an unnumbered row that matches neither
 // the calc-total list nor the grand-total name (PLAN §4.2 step 5).
@@ -38,6 +44,7 @@ type Options struct {
 	CalcTotals []string // names of unnumbered calculated totals
 	GrandTotal string   // name of the unnumbered grand total row ("" = none)
 	Unnumbered UnnumberedPolicy
+	Thereof    *regexp.Regexp // unnumbered rows whose text matches become thereof nodes; nil = off
 }
 
 // DefaultOptions returns the defaults of PLAN §4.1.
@@ -46,6 +53,7 @@ func DefaultOptions() Options {
 		CalcTotals: []string{"Rohergebnis", "EBITDA", "EBIT", "EBT", "Jahresüberschuss"},
 		GrandTotal: "Jahresergebnis",
 		Unnumbered: AttachCalcTotal,
+		Thereof:    regexp.MustCompile(DefaultThereofPattern),
 	}
 }
 
@@ -62,7 +70,8 @@ type Node struct {
 	Virtual  bool    // created for a parent gap
 	Kind     SegKind // numbering scheme of the node's own (last) code segment, resolved; 0 if unnumbered
 	Parent   *Node
-	Children []*Node
+	Children []*Node // hierarchy children (never thereof nodes)
+	Thereof  []*Node // "davon" rows of this position, in sheet order
 
 	ownKind SegKind // context-free kind of the last segment (may be SegAmbiguous)
 }
@@ -92,7 +101,7 @@ func (w Warning) String() string {
 
 // Tree is the parsed hierarchy.
 type Tree struct {
-	Nodes    []*Node // all nodes in sheet order; virtual parents precede their first child
+	Nodes    []*Node // all nodes incl. thereof nodes in sheet order; virtual parents precede their first child
 	Warnings []Warning
 }
 
@@ -149,6 +158,7 @@ func BuildRows(rows []Row, opts Options) (*Tree, error) {
 		byCode:     map[string]*Node{},
 		byLabel:    map[string]*Node{},
 		calcTotals: map[string]bool{},
+		thereofs:   map[*Node]map[string]*Node{},
 	}
 	for _, name := range opts.CalcTotals {
 		b.calcTotals[foldName(name)] = true
@@ -182,6 +192,8 @@ type builder struct {
 	byLabel    map[string]*Node // unnumbered nodes by folded label
 	calcTotals map[string]bool
 	grand      *Node
+	last       *Node                      // last position row (not thereof): owner of following "davon" rows
+	thereofs   map[*Node]map[string]*Node // owner → folded label → thereof node
 	errs       []error
 }
 
@@ -195,6 +207,10 @@ func (b *builder) fail(err error, r Row, format string, args ...any) {
 
 func (b *builder) add(r Row) {
 	code, text, numbered := b.parse(r)
+	if !numbered && b.opts.Thereof != nil && b.opts.Thereof.MatchString(text) {
+		b.addThereof(r, text)
+		return
+	}
 	if !numbered {
 		b.addUnnumbered(r, text)
 		return
@@ -218,6 +234,36 @@ func (b *builder) add(r Row) {
 		parent.Children = append(parent.Children, n)
 	}
 	b.push(n)
+	b.last = n
+}
+
+// addThereof attaches a "davon" row to the position row above it, one level
+// deeper. It does not open a section: the next position continues normally.
+func (b *builder) addThereof(r Row, name string) {
+	owner := b.last
+	switch {
+	case owner == nil:
+		b.warn(r, "thereof row %q has no position above it; skipped", name)
+		return
+	case owner.Type == GrandTotal:
+		b.warn(r, "thereof row %q below the grand total cannot get its own level; skipped", name)
+		return
+	case owner.Depth >= MaxLevels:
+		b.warn(r, "thereof row %q below level-%d position %s cannot get its own level; skipped", name, MaxLevels, owner.Code)
+		return
+	}
+	folded := foldName(name)
+	if prev, ok := b.thereofs[owner][folded]; ok {
+		b.fail(ErrDuplicate, r, "thereof row %q of %s already used in %s", name, owner.Label, prev.Ref)
+		return
+	}
+	n := &Node{Name: name, Label: name, Depth: owner.Depth + 1, Type: Thereof, Row: r.Row, Ref: r.Ref, Parent: owner}
+	owner.Thereof = append(owner.Thereof, n)
+	if b.thereofs[owner] == nil {
+		b.thereofs[owner] = map[string]*Node{}
+	}
+	b.thereofs[owner][folded] = n
+	b.t.Nodes = append(b.t.Nodes, n)
 }
 
 // parse extracts code and text: split mode has them in two cells, combined
@@ -284,6 +330,7 @@ func (b *builder) addUnnumbered(r Row, name string) {
 		b.grand = &Node{Name: name, Label: name, Depth: 0, Type: GrandTotal, Row: r.Row, Ref: r.Ref}
 		b.t.Nodes = append(b.t.Nodes, b.grand)
 		b.stack = [MaxLevels + 1]*Node{}
+		b.last = b.grand
 		return
 	case b.calcTotals[folded]:
 	default:
@@ -305,6 +352,7 @@ func (b *builder) addUnnumbered(r Row, name string) {
 	n := &Node{Name: name, Label: name, Depth: 1, Type: CalcTotal, Row: r.Row, Ref: r.Ref}
 	b.byLabel[folded] = n
 	b.push(n)
+	b.last = n
 }
 
 // resolveKinds resolves the segment kinds per sibling group: all numbered
