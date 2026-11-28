@@ -55,13 +55,13 @@ Rules:
 | `position_code`   | STRING, nullable               | code of this node (e.g. `2.1.3`) |
 | `position_name`   | STRING                         | text of this node |
 | `depth`           | INT32                          | 0 = grand total, 1–4 |
-| `node_type`       | STRING                         | `leaf`, `aggregate`, `calc_total`, `grand_total` |
+| `node_type`       | STRING                         | `leaf`, `aggregate`, `calc_total`, `grand_total`, `thereof` ("davon" row, §9.9) |
 | `is_leaf`         | BOOLEAN                        | |
 | `grouping_lvl1`..`grouping_lvl4` | INT32, NOT NULL | `1` = level rolled up in this row, `0` = level present or not applicable (SQL `GROUPING(col)`) |
 | `grouping_id`     | INT32, NOT NULL                | bitmask `g1·8 + g2·4 + g3·2 + g4` (SQL `GROUPING_ID`); `0` ⇔ detail row |
 | `sort_order`      | INT32                          | original Excel row order → keeps GuV order in reports |
 | `total_position`  | STRING, nullable               | `header` / `footer` for aggregates — where the total value came from (§4.3) |
-| `record_type`     | STRING, NOT NULL               | `value` (normal fact row) / `calc_component` (definition row of a calc total, §4.5) |
+| `record_type`     | STRING, NOT NULL               | `value` (normal fact row) / `calc_component` (definition row of a calc total, §4.5) / `thereof` ("davon" row, §9.9) |
 | `calc_formula`    | STRING, nullable               | calc-total rows: readable definition, e.g. `[EBITDA] - [6]` (§4.5) |
 | `calc_source`     | STRING, nullable               | `config` / `formula` / `value_search` |
 | `comp_seq`        | INT32, nullable                | `calc_component` rows: order of the component |
@@ -71,7 +71,7 @@ Rules:
 | `entity_code`    | STRING                         | from header row; code in parentheses extracted, e.g. `BU 1 Industrie (PC 1000)` → `PC 1000` |
 | `entity_name`    | STRING, nullable               | header text without the code, or 2nd header row |
 | `column_type`     | STRING                         | `entity`, `elimination`, `consolidated`, `sum` |
-| `value`           | DOUBLE, nullable               | numeric value; `NULL` for empty cells |
+| `value`           | DECIMAL(38,4), nullable        | numeric value; `NULL` for empty cells (decided §9.3) |
 | `value_raw`       | STRING, nullable               | original cell text if not cleanly numeric (`"-"`, `"n/a"`, `"(1.234)"`) |
 | `unit_factor`     | INT32                          | 1 / 1000 (TEUR) — value stored as displayed, factor for scaling |
 | `currency`        | STRING                         | from config/header |
@@ -85,7 +85,7 @@ Rules:
 | `source_cell`     | STRING                         | e.g. `F37` — makes every number traceable |
 | `load_ts`         | TIMESTAMP (millis, UTC)        | use MILLIS, not NANOS (Dremio-friendly) |
 
-Optional later: `DECIMAL(38,4)` instead of DOUBLE (decide in §9).
+`value` is `DECIMAL(38,4)` (decided §9.3); internal computations may use float64, conversion happens in the writer.
 
 ### 2.3 Reference example (`testdata/GuV_Beispiel.xlsx`)
 
@@ -195,7 +195,7 @@ hierarchy:
     Rohergebnis: ["+1", "+2", "+3"]     # section codes or other calc totals, with sign
     EBITDA:      ["+Rohergebnis", "-4", "-5"]
     EBIT:        ["+EBITDA", "-6"]
-  skip_rows_regex: '^(davon|nachrichtlich)'   # informational rows → keep with flag or skip
+  skip_rows_regex: '^(davon|nachrichtlich)'   # informational rows → kept as record_type = thereof (§9.9)
 meta:
   unit_factor: 1000
   currency: EUR
@@ -329,7 +329,7 @@ Run after flattening; output a report (console summary + `--report report.csv`).
 
 | Check | Severity |
 |-------|----------|
-| Unique key `(entity_code, lvl1..lvl4)` for `value` rows; `(lvl1, comp_seq)` for `calc_component` rows | error |
+| Unique key `(entity_code, lvl1..lvl4)` for `value` rows and for `thereof` rows; `(lvl1, comp_seq)` for `calc_component` rows | error |
 | Grouping flags consistent: monotonic per row, `grouping_lvlN = 1` ⇒ `lvlN IS NULL`, `grouping_id = 0` ⇔ `is_leaf`, `grouping_id` = bitmask of the flags | error |
 | Parent gaps / virtual parents created | warning |
 | Footer totals: caption value ≠ footer value, caption without footer, footer accepted on position/style only | warning |
@@ -376,6 +376,7 @@ Example queries:
 ```sql
 -- Views: keep BI users on the fact rows
 CREATE VIEW guv_values           AS SELECT * FROM guv WHERE record_type = 'value';
+CREATE VIEW guv_thereof          AS SELECT * FROM guv WHERE record_type = 'thereof';
 CREATE VIEW guv_calc_definitions AS
   SELECT lvl1 AS calc_total, comp_seq, comp_type, comp_code, comp_sign, calc_source
   FROM guv WHERE record_type = 'calc_component';
@@ -430,16 +431,27 @@ Optional: a Dremio view (VDS) per level for BI tools.
 ## 9. Open Questions (decide before/while building)
 
 1. **Label layout**: code + text in one cell or two columns? Any rows with codes like `2.1.a` or roman numerals (HGB `I.`, `II.`)? → extend regex.
+   **Decided (2026-11-28):** both layouts auto-detected (reference file: split, code col A + text col B). Codes beyond numeric are supported: segments separated by dots, each segment digits, a Roman numeral (`I.`, `IV.`) or a single letter (`A.`, `2.1.a`); depth = number of segments. Single letters that are also Roman numerals (`I`, `V`, `X`, `C`, …) are read so they continue the sequence of their previous sibling (`H.` → `I.` is a letter, `III.` → `IV.` is Roman); unresolved → warning. Undotted scheme nesting (HGB `A.` > `I.` > `1.`) and other formats via `code_regex` / config.
 2. **Dimension content**: full label (`2.1 Text`) in `lvl*` vs. code only — current plan: both (`lvlN` + `lvlN_code`).
+   **Decided:** both.
 3. **DOUBLE vs DECIMAL**: DOUBLE is simplest; DECIMAL(38,4) avoids float artefacts in sums in Dremio.
+   **Decided (2026-11-28):** `DECIMAL(38,4)`.
 4. **Unit**: store displayed values (TEUR) or scale to EUR?
+   **Decided:** store as displayed + `unit_factor` (§2.2); reference file is EUR → 1.
 5. **Sign convention**: expenses negative or positive in the sheet?
+   **Decided:** signs already applied (§2.3 #6); per-node `sign` override via config later.
 6. **Multiple sheets** (e.g. one per period or ACT/PLAN) in one workbook?
+   **Decided (2026-11-28):** one sheet per run (`--sheet` / config, default = first sheet); other sheets ignored. Batch over files: M7.
 7. **Elimination/consolidated columns**: keep as `column_type` rows or drop?
+   **Decided:** keep as rows with `column_type` (golden 162 = 27 × 6).
 8. **Empty cells**: `NULL` vs `0` vs drop the record entirely (sparser file)?
+   **Decided:** `value = NULL`, record kept (row count = nodes × columns).
 9. **"davon"-rows** (thereof positions): skip, or keep as nodes with `node_type = thereof` excluded from rollup check?
+   **Decided (2026-11-28):** keep, as `record_type = thereof`, `node_type = thereof`, path = the position it belongs to + its own label one level deeper (grouping flags as for a leaf). Never part of a rollup or calc total; the `guv_values` view excludes them, `guv_thereof` shows them (§8). A thereof row below a level-4 position cannot get its own level → warning + skipped.
 10. **Section totals**: are totals in this report on top (caption row), at the bottom (`Summe …` footer) or mixed? Are the formulas still in the sheet, or pasted as values?
+   **Decided:** reference file: on top, with formulas; footer recognition (§4.3) still built.
 11. **Calc totals**: freeze their definitions per report in the config, or derive them on every run?
+   **Decided:** derive on every run; freeze optionally via `inspect --write-config` (§4.5).
 
 ---
 

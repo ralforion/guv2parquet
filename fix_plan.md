@@ -13,22 +13,24 @@ Ordered task list for the Ralph loop. One item per iteration. `[ ]` open, `[x]` 
 
 ## M2 Hierarchy
 - [ ] `internal/hierarchy`: parse/normalise codes (`1.` → `1`, `1.1`), stack-based tree up to 4 levels, parent gaps (virtual parent + warning), duplicate codes (error)
+- [ ] Code formats beyond numeric (PLAN §9.1): Roman numerals and letters per segment (`I.`, `A.`, `2.1.a`), letter/Roman ambiguity resolved by previous sibling, warning if unresolved
+- [ ] "davon" rows (PLAN §9.9): `skip_rows_regex` default `^(davon|nachrichtlich)` → thereof node one level below its position; below level 4 → warning + skip; synthetic fixture
 - [ ] Formula analysis (entity columns only, never `Gesamt`): parse `+`/`-`/`SUM()` references → classify row as aggregate (refs own children), calc_total (refs other level-1 rows), leaf (constant)
 - [ ] Calc-total definitions → components with signs (PLAN §4.5); golden: 14 components for the test file
 - [ ] Footer-total recognition (PLAN §4.3) with synthetic fixture generated in Go
 - [ ] Value-search fallback for calc totals without formulas (PLAN §4.5 step 3) with synthetic fixture
 
 ## M3 Flatten
-- [ ] `internal/model.Record` with all columns of PLAN §2.2 incl. `grouping_lvl1..4`, `grouping_id`, `record_type`, `comp_*`
-- [ ] `internal/flatten`: tree × entities → `value` rows + `calc_component` rows; golden: 162 + 14 rows
+- [ ] `internal/model.Record` with all columns of PLAN §2.2 incl. `grouping_lvl1..4`, `grouping_id`, `record_type` (`value`/`calc_component`/`thereof`), `comp_*`; `value` DECIMAL(38,4)
+- [ ] `internal/flatten`: tree × entities → `value` rows + `calc_component` rows + `thereof` rows; golden: 162 + 14 rows
 - [ ] Golden CSV test for the test file (`testdata/golden/GuV_Beispiel.csv`, `-update` flag)
 
 ## M4 Parquet
-- [ ] `internal/writer`: parquet-go, Snappy, flat schema only, timestamps in millis, no unsigned ints
+- [ ] `internal/writer`: parquet-go, Snappy, flat schema only, timestamps in millis, no unsigned ints, `value` as DECIMAL(38,4) (FIXED_LEN_BYTE_ARRAY(16), scale 4)
 - [ ] Round-trip test (write → read → compare) and `convert` end-to-end test on the test file
 
 ## M5 Validation
-- [ ] All checks of PLAN §6; golden: 0 rollup deviations, 0 calc-total deviations, 1 warning (Konzernumlagen not netting to 0)
+- [ ] All checks of PLAN §6 (thereof rows excluded from rollup/calc checks); golden: 0 rollup deviations, 0 calc-total deviations, 1 warning (Konzernumlagen not netting to 0)
 - [ ] `--report` (CSV) and `--strict` exit code
 
 ## M6 Manual corrections
@@ -36,6 +38,7 @@ Ordered task list for the Ralph loop. One item per iteration. `[ ]` open, `[x]` 
 
 ## M7 Polish
 - [ ] Optional YAML config (PLAN §4.1): load, override auto-detection; `inspect --write-config`
-- [ ] README with usage + Dremio views/queries from PLAN §8
+- [ ] README with usage + Dremio views/queries from PLAN §8 (incl. `guv_thereof`)
 
 ## Open questions
+Decided 2026-11-28 (see PLAN §9): value DECIMAL(38,4) · "davon" rows kept as `record_type = thereof` · Roman/letter codes supported · one sheet per run.
