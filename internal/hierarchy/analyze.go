@@ -41,16 +41,20 @@ func (t *Tree) analyzeFormulas(sh *excel.Sheet, l *layout.Layout) {
 		if !n.Virtual {
 			byRow[n.Row] = n
 		}
+		if n.FooterRow != 0 {
+			byRow[n.FooterRow] = n // formulas referencing a footer mean its section
+		}
 	}
 	for _, n := range t.Nodes {
-		if n.Virtual {
+		row := n.ValueRow()
+		if row == 0 {
 			continue
 		}
 		for _, vc := range l.ValueCols {
 			if vc.Type != layout.Entity {
 				continue
 			}
-			c := sh.Cell(n.Row, vc.Col)
+			c := sh.Cell(row, vc.Col)
 			if !c.IsFormula() {
 				continue
 			}

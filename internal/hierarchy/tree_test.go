@@ -379,7 +379,7 @@ func TestBuildReferenceWorkbook(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(tree.Nodes) != 27 || len(tree.Warnings) != 0 {
+	if len(tree.Nodes) != 27 || len(tree.Warnings) != 0 || len(tree.Decisions) != 0 {
 		t.Fatalf("nodes = %d, warnings = %v; want 27, none", len(tree.Nodes), tree.Warnings)
 	}
 	byType := map[NodeType][]string{}
@@ -390,8 +390,8 @@ func TestBuildReferenceWorkbook(t *testing.T) {
 		} else if n.Depth == 2 && n.Type == Leaf {
 			level2Leaves++
 		}
-		if n.Type == Aggregate && len(n.Children) != 2 {
-			t.Errorf("aggregate %s has %d children, want 2", n.Code, len(n.Children))
+		if n.Type == Aggregate && (len(n.Children) != 2 || n.TotalPosition != TotalHeader || n.FooterRow != 0) {
+			t.Errorf("aggregate %s: %d children, total %q@%d; want 2, header", n.Code, len(n.Children), n.TotalPosition, n.FooterRow)
 		}
 	}
 	// Golden facts PLAN §2.3: aggregates 1,2,4,5,6,8 (2 children each); leaves at

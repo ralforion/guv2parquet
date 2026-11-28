@@ -45,6 +45,7 @@ type Options struct {
 	GrandTotal string   // name of the unnumbered grand total row ("" = none)
 	Unnumbered UnnumberedPolicy
 	Thereof    *regexp.Regexp // unnumbered rows whose text matches become thereof nodes; nil = off
+	Footer     FooterOptions  // totals at the end of a section (PLAN §4.3)
 }
 
 // DefaultOptions returns the defaults of PLAN §4.1.
@@ -54,6 +55,7 @@ func DefaultOptions() Options {
 		GrandTotal: "Jahresergebnis",
 		Unnumbered: AttachCalcTotal,
 		Thereof:    regexp.MustCompile(DefaultThereofPattern),
+		Footer:     DefaultFooterOptions(),
 	}
 }
 
@@ -76,6 +78,10 @@ type Node struct {
 	Formulas     []CellFormula // analysed formulas of the entity columns (Build only)
 	FormulaClass FormulaClass  // consensus of Formulas
 	Calc         *CalcDef      // definition of a calc total; nil if not derivable
+
+	TotalPosition TotalPosition // aggregates: where the values come from; "" otherwise
+	FooterRow     int           // footer row closing this section (§4.3); 0 if none
+	FooterRef     string        // label cell of the footer row
 
 	ownKind SegKind // context-free kind of the last segment (may be SegAmbiguous)
 }
@@ -105,8 +111,9 @@ func (w Warning) String() string {
 
 // Tree is the parsed hierarchy.
 type Tree struct {
-	Nodes    []*Node // all nodes incl. thereof nodes in sheet order; virtual parents precede their first child
-	Warnings []Warning
+	Nodes     []*Node // all nodes incl. thereof nodes in sheet order; virtual parents precede their first child
+	Warnings  []Warning
+	Decisions []Decision // how each unnumbered row was handled (for inspect)
 }
 
 // Find returns the node with the normalised code, or nil.
@@ -125,6 +132,16 @@ type Row struct {
 	Ref  string // reference of the label (code) cell
 	Code string // code cell (split mode) or the whole label (combined mode)
 	Text string // text cell (split mode); "" in combined mode
+
+	Style  excel.Style // style of the label (text) cell: footer signal
+	Values []ValueCell // the row's value-column cells; nil = no value information
+}
+
+// ValueCell is one value-column cell of a row.
+type ValueCell struct {
+	Col    int
+	Entity bool // entity column: used for formula evidence and the value check
+	Cell   excel.Cell
 }
 
 // Build reads the labelled data rows of sh as described by l, builds the tree,
@@ -134,12 +151,17 @@ func Build(sh *excel.Sheet, l *layout.Layout, opts Options) (*Tree, error) {
 	var rows []Row
 	for r := l.FirstDataRow; r >= 1 && r <= l.LastDataRow; r++ {
 		codeCell := sh.Cell(r, l.CodeCol)
-		row := Row{Row: r, Ref: codeCell.Ref, Code: codeCell.Value}
+		row := Row{Row: r, Ref: codeCell.Ref, Code: codeCell.Value, Style: codeCell.Style}
 		if l.LabelMode == layout.Split && l.TextCol != l.CodeCol {
-			row.Text = sh.Cell(r, l.TextCol).Value
+			textCell := sh.Cell(r, l.TextCol)
+			row.Text, row.Style = textCell.Value, textCell.Style
 		}
 		if strings.TrimSpace(row.Code) == "" && strings.TrimSpace(row.Text) == "" {
 			continue
+		}
+		row.Values = make([]ValueCell, 0, len(l.ValueCols))
+		for _, vc := range l.ValueCols {
+			row.Values = append(row.Values, ValueCell{Col: vc.Col, Entity: vc.Type == layout.Entity, Cell: sh.Cell(r, vc.Col)})
 		}
 		rows = append(rows, row)
 	}
@@ -154,11 +176,12 @@ func Build(sh *excel.Sheet, l *layout.Layout, opts Options) (*Tree, error) {
 
 // Build errors.
 var (
-	ErrDuplicate     = errors.New("duplicate position")
-	ErrTooDeep       = errors.New("too many hierarchy levels")
-	ErrUnnumbered    = errors.New("unnumbered row")
-	ErrNoRows        = errors.New("no labelled data rows")
-	ErrTwoGrandTotal = errors.New("more than one grand total")
+	ErrDuplicate      = errors.New("duplicate position")
+	ErrTooDeep        = errors.New("too many hierarchy levels")
+	ErrUnnumbered     = errors.New("unnumbered row")
+	ErrNoRows         = errors.New("no labelled data rows")
+	ErrTwoGrandTotal  = errors.New("more than one grand total")
+	ErrFooterConflict = errors.New("caption and footer both have values")
 )
 
 // BuildRows builds the tree from labelled rows in sheet order (PLAN §4.2).
@@ -171,6 +194,8 @@ func BuildRows(rows []Row, opts Options) (*Tree, error) {
 		byLabel:    map[string]*Node{},
 		calcTotals: map[string]bool{},
 		thereofs:   map[*Node]map[string]*Node{},
+		byRow:      map[int]*Node{},
+		rowByNum:   map[int]Row{},
 	}
 	for _, name := range opts.CalcTotals {
 		b.calcTotals[foldName(name)] = true
@@ -178,8 +203,15 @@ func BuildRows(rows []Row, opts Options) (*Tree, error) {
 	if len(rows) == 0 {
 		return nil, ErrNoRows
 	}
-	for _, r := range rows {
-		b.add(r)
+	b.depths = make([]int, len(rows))
+	for i, r := range rows {
+		b.rowByNum[r.Row] = r
+		if c, _, ok := b.parse(r); ok {
+			b.depths[i] = c.Depth()
+		}
+	}
+	for i, r := range rows {
+		b.add(i, r)
 	}
 	for _, n := range b.t.Nodes {
 		if n.Type == "" {
@@ -189,6 +221,7 @@ func BuildRows(rows []Row, opts Options) (*Tree, error) {
 			}
 		}
 	}
+	b.finishTotals()
 	b.resolveKinds()
 	if err := errors.Join(b.errs...); err != nil {
 		return nil, err
@@ -206,6 +239,9 @@ type builder struct {
 	grand      *Node
 	last       *Node                      // last position row (not thereof): owner of following "davon" rows
 	thereofs   map[*Node]map[string]*Node // owner → folded label → thereof node
+	byRow      map[int]*Node              // node row or footer row → node
+	rowByNum   map[int]Row                // input rows by row number
+	depths     []int                      // code depth per input row; 0 = unnumbered
 	errs       []error
 }
 
@@ -217,14 +253,14 @@ func (b *builder) fail(err error, r Row, format string, args ...any) {
 	b.errs = append(b.errs, fmt.Errorf("%s: %w: %s", r.Ref, err, fmt.Sprintf(format, args...)))
 }
 
-func (b *builder) add(r Row) {
+func (b *builder) add(idx int, r Row) {
 	code, text, numbered := b.parse(r)
 	if !numbered && b.opts.Thereof != nil && b.opts.Thereof.MatchString(text) {
 		b.addThereof(r, text)
 		return
 	}
 	if !numbered {
-		b.addUnnumbered(r, text)
+		b.addUnnumbered(idx, r, text)
 		return
 	}
 	if code.Depth() > MaxLevels {
@@ -256,12 +292,15 @@ func (b *builder) addThereof(r Row, name string) {
 	switch {
 	case owner == nil:
 		b.warn(r, "thereof row %q has no position above it; skipped", name)
+		b.decide(r, name, "skipped", "")
 		return
 	case owner.Type == GrandTotal:
 		b.warn(r, "thereof row %q below the grand total cannot get its own level; skipped", name)
+		b.decide(r, name, "skipped", "")
 		return
 	case owner.Depth >= MaxLevels:
 		b.warn(r, "thereof row %q below level-%d position %s cannot get its own level; skipped", name, MaxLevels, owner.Code)
+		b.decide(r, name, "skipped", "")
 		return
 	}
 	folded := foldName(name)
@@ -276,6 +315,8 @@ func (b *builder) addThereof(r Row, name string) {
 	}
 	b.thereofs[owner][folded] = n
 	b.t.Nodes = append(b.t.Nodes, n)
+	b.byRow[r.Row] = n
+	b.decide(r, name, "thereof", owner.Label)
 }
 
 // parse extracts code and text: split mode has them in two cells, combined
@@ -325,14 +366,21 @@ func (b *builder) push(n *Node) {
 	if n.Code != "" {
 		b.byCode[n.Code] = n
 	}
+	if !n.Virtual {
+		b.byRow[n.Row] = n
+	}
 	b.stack[n.Depth] = n
 	for d := n.Depth + 1; d <= MaxLevels; d++ {
 		b.stack[d] = nil
 	}
 }
 
-func (b *builder) addUnnumbered(r Row, name string) {
+// addUnnumbered handles an unnumbered row: grand total, configured calc
+// total, footer of an open section (§4.3), calc total by formula, or the
+// Unnumbered policy.
+func (b *builder) addUnnumbered(idx int, r Row, name string) {
 	folded := foldName(name)
+	signal := "config"
 	switch {
 	case b.opts.GrandTotal != "" && folded == foldName(b.opts.GrandTotal):
 		if b.grand != nil {
@@ -341,20 +389,31 @@ func (b *builder) addUnnumbered(r Row, name string) {
 		}
 		b.grand = &Node{Name: name, Label: name, Depth: 0, Type: GrandTotal, Row: r.Row, Ref: r.Ref}
 		b.t.Nodes = append(b.t.Nodes, b.grand)
+		b.byRow[r.Row] = b.grand
 		b.stack = [MaxLevels + 1]*Node{}
 		b.last = b.grand
+		b.decide(r, name, "grand_total", "", "config")
 		return
 	case b.calcTotals[folded]:
 	default:
-		switch b.opts.Unnumbered {
-		case WarnSkip:
-			b.warn(r, "unnumbered row %q skipped", name)
+		switch b.tryFooter(idx, r, name) {
+		case isFooter:
 			return
-		case Fail:
-			b.fail(ErrUnnumbered, r, "%q is neither numbered nor a configured calc total", name)
-			return
+		case isCalcByForm:
+			signal = "formula"
 		default:
-			b.warn(r, "unnumbered row %q not in the calc-total list; treated as calc_total", name)
+			signal = "policy"
+			switch b.opts.Unnumbered {
+			case WarnSkip:
+				b.warn(r, "unnumbered row %q skipped", name)
+				b.decide(r, name, "skipped", "", signal)
+				return
+			case Fail:
+				b.fail(ErrUnnumbered, r, "%q is neither numbered nor a configured calc total", name)
+				return
+			default:
+				b.warn(r, "unnumbered row %q not in the calc-total list; treated as calc_total", name)
+			}
 		}
 	}
 	if prev, ok := b.byLabel[folded]; ok {
@@ -365,6 +424,7 @@ func (b *builder) addUnnumbered(r Row, name string) {
 	b.byLabel[folded] = n
 	b.push(n)
 	b.last = n
+	b.decide(r, name, "calc_total", "", signal)
 }
 
 // resolveKinds resolves the segment kinds per sibling group: all numbered

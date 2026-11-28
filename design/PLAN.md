@@ -186,7 +186,7 @@ hierarchy:
   grand_total: "Jahresergebnis"
   section_totals:                       # totals at the END of a section (see §4.3)
     position: auto                      # header | footer | auto
-    footer_regex: '^\s*(\*+\s*)?(Summe|Zwischensumme|Total|Gesamt|Σ)\s*(?P<ref>.*)$'
+    footer_regex: '(?i)^\s*(?:\*+\s*)?(?:Summe|Zwischensumme|Total|Gesamt|Σ)(?:\s+(?P<ref>.*?))?\s*$'   # keyword must stand alone: "Gesamtleistung" is no footer
     use_formulas: true                  # SUM()-range analysis
     use_style: true                     # bold / top border / double underline as supporting signal
     style_only: warn                    # position+style without text/formula evidence: accept | warn | ignore
@@ -243,10 +243,10 @@ There are two cases:
 | 2 | **Formula range**: `SUM()` range or `+` references cover exactly the rows of one open section | `=SUM(D8:D14)` with rows 8–14 = section 2.1 | very strong |
 | 3 | Formula references several section totals | `=D20+D35-D41` | strong → `calc_total` |
 | 4 | **Text pattern** + reference to an open section by code or name | `Summe 2.1`, `Total Materialaufwand` | strong |
-| 5 | **SAP asterisk notation**: number of `*` = total level | `** Materialaufwand` | strong |
+| 5 | **SAP asterisk notation**: number of `*` = total level, counted from the bottom of the level-1 block (`*` closes the deepest level with sub-positions, `**` the one above); a name after the asterisks wins | `** Materialaufwand` | strong |
 | 6 | **Position**: unnumbered row right after the last descendant of an open section, before the next numbered row at the same or a higher level | — | medium |
 | 7 | **Style**: bold, top border, double underline | — | supporting only |
-| 8 | **Value check**: value ≈ Σ children of the candidate section | — | confirmation |
+| 8 | **Value check**: value ≈ Σ children of the candidate section (entity columns, tolerance 0.5) | — | confirmation; a mismatch rejects a position-only footer, otherwise warns |
 
 **Algorithm** (extends §4.2):
 1. Keep the stack of *open* sections. On an unnumbered row, collect the candidates: the open sections (innermost first), plus "calc_total at level 1".
