@@ -17,4 +17,5 @@ Go CLI: hierarchical GuV Excel → flat Parquet for Dremio. Spec: `design/PLAN.m
 
 ## Learnings
 - `go vet`/`go test ./...` exit 1 when no package exists → every `internal/*` keeps a `doc.go`.
-- GNU make predefines `LINT`; Makefile uses `GOLANGCI` (`make lint GOLANGCI=0` skips the old local golangci-lint 1.57/go1.22 if it chokes on go1.26).
+- GNU make predefines `LINT`; Makefile uses `GOLANGCI`. Local golangci-lint 1.57 (go1.22) fails on go1.26 export data → opt-in only (`make lint GOLANGCI=1`).
+- `go mod tidy` drops unimported deps; re-add with the cached versions: `go get github.com/xuri/excelize/v2@v2.11.1 github.com/parquet-go/parquet-go@v0.32.1 gopkg.in/yaml.v3@v3.0.1`.

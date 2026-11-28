@@ -12,9 +12,9 @@ build:
 test:
 	go test ./...
 
-# gofmt + go vet always; golangci-lint only when installed and built with a Go
-# version that can load this module (set GOLANGCI=0 to skip it).
-GOLANGCI ?= 1
+# gofmt + go vet always; golangci-lint is opt-in (make lint GOLANGCI=1): the
+# local 1.57 build (go1.22) cannot load go1.26 export data.
+GOLANGCI ?= 0
 lint:
 	@out="$$(gofmt -l .)"; if [ -n "$$out" ]; then echo "gofmt needed:"; echo "$$out"; exit 1; fi
 	go vet ./...
