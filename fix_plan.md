@@ -28,7 +28,7 @@ Ordered task list for the Ralph loop. One item per iteration. `[ ]` open, `[x]` 
 - [x] Golden CSV test for the test file (`testdata/golden/GuV_Beispiel.csv`, `-update` flag)
 
 ## M4 Parquet
-- [ ] `internal/writer`: parquet-go, Snappy, flat schema only, timestamps in millis, no unsigned ints, `value` as DECIMAL(38,4) (FIXED_LEN_BYTE_ARRAY(16), scale 4)
+- [x] `internal/writer`: parquet-go, Snappy, flat schema only, timestamps in millis, no unsigned ints, `value` as DECIMAL(38,4) (FIXED_LEN_BYTE_ARRAY(16), scale 4)
 - [ ] Round-trip test (write → read → compare) and `convert` end-to-end test on the test file
 
 ## M5 Validation

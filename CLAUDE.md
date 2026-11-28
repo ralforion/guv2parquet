@@ -27,3 +27,4 @@ Go CLI: hierarchical GuV Excel → flat Parquet for Dremio. Spec: `design/PLAN.m
 - hierarchy tests with real cells: `loadGrid(t, [][]any{...})` (formula_test.go) returns sheet + detected layout; `Build` = `BuildRows` + `analyzeFormulas`.
 - `Row.Ref` (warnings, decisions) is the *code* cell (`A7`) even when the label text sits in column B; footer values come from `Node.ValueRow()`.
 - parquet-go v0.32: `decimal(4:38)` on `*[16]byte` = optional FIXED_LEN_BYTE_ARRAY(16); `LogicalType` is a union → type-switch `lt.Value` on `*format.DecimalType` etc.; `parquet.SchemaOf` panics on bad tags (`model.TestSchema` catches it).
+- Independent reader for manual checks: `duckdb -c "select ... from 'out/guv.parquet'"` (local CLI; reads value as decimal(38,4), load_ts as timestamptz); not used in `go test`.
