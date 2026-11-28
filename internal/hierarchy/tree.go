@@ -48,6 +48,7 @@ type Options struct {
 	Codes       *CodePattern       // custom code parser (config code_regex); nil = built-in (PLAN §9.1)
 	SkipHidden  bool               // hidden data rows are left out (config data.skip_hidden, PLAN §4.4)
 	DepthFrom   string             // "" / "code" (default), "indent" or "spaces" (config data.label.depth_from)
+	Signs       []SignOverride     // sign overrides (config hierarchy.signs)
 	Footer      FooterOptions      // totals at the end of a section (PLAN §4.3)
 	ValueSearch ValueSearchOptions // calc-total definitions from values (PLAN §4.5 step 3)
 	// CalcDefinitions are configured calc-total definitions (config
@@ -90,6 +91,7 @@ type Node struct {
 	Type     NodeType
 	Row      int     // source row; for virtual nodes the row of their first child
 	SortRow  int     // row for sort_order: Row, or the footer row with section_totals.sort_order: footer
+	Sign     int     // output sign of the values: -1 via hierarchy.signs, else +1 (0 = +1 before Build)
 	Ref      string  // label cell reference ("A5"); "" for virtual nodes
 	Virtual  bool    // created for a parent gap
 	Kind     SegKind // numbering scheme of the node's own (last) code segment, resolved; 0 if unnumbered
@@ -204,6 +206,9 @@ func Build(sh *excel.Sheet, l *layout.Layout, opts Options) (*Tree, error) {
 	}
 	t.deriveCalcDefinitions()
 	t.searchCalcDefinitions(sh, l, opts.ValueSearch)
+	if err := t.applySigns(opts.Signs); err != nil {
+		return nil, err
+	}
 	return t, nil
 }
 

@@ -88,6 +88,40 @@ type Hierarchy struct {
 	SkipRowsRegex        *string       `yaml:"skip_rows_regex,omitempty"`
 	SectionTotals        SectionTotals `yaml:"section_totals,omitempty"`
 	CalcTotalDefinitions Definitions   `yaml:"calc_total_definitions,omitempty"`
+	Signs                Signs         `yaml:"signs,omitempty"` // position → -1: values shown positive but subtracted
+}
+
+// SignRule is one sign override.
+type SignRule struct {
+	Ref  string
+	Sign int
+}
+
+// Signs is a YAML mapping position (code or name) → -1 / 1, in order.
+type Signs []SignRule
+
+// UnmarshalYAML reads the mapping in order.
+func (s *Signs) UnmarshalYAML(n *yaml.Node) error {
+	if n.Kind != yaml.MappingNode {
+		return fmt.Errorf("line %d: hierarchy.signs must be a mapping of position to -1 or 1", n.Line)
+	}
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		v, err := strconv.Atoi(n.Content[i+1].Value)
+		if err != nil || (v != 1 && v != -1) {
+			return fmt.Errorf("line %d: hierarchy.signs[%s] must be -1 or 1, got %q", n.Content[i+1].Line, n.Content[i].Value, n.Content[i+1].Value)
+		}
+		*s = append(*s, SignRule{Ref: n.Content[i].Value, Sign: v})
+	}
+	return nil
+}
+
+// MarshalYAML writes the mapping in order.
+func (s Signs) MarshalYAML() (any, error) {
+	m := &yaml.Node{Kind: yaml.MappingNode}
+	for _, r := range s {
+		m.Content = append(m.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: r.Ref, Style: yaml.DoubleQuotedStyle}, scalar(strconv.Itoa(r.Sign)))
+	}
+	return m, nil
 }
 
 // SectionTotals: totals at the end of a section (PLAN §4.3).
@@ -505,6 +539,9 @@ func (c *Config) HierarchyOptions() (hierarchy.Options, error) {
 		o.GrandTotal = *h.GrandTotal
 	}
 	o.SkipHidden = c.Data.SkipHidden
+	for _, s := range h.Signs {
+		o.Signs = append(o.Signs, hierarchy.SignOverride{Ref: s.Ref, Sign: s.Sign})
+	}
 	o.DepthFrom = c.Data.Label.DepthFrom
 	if h.CodeRegex != "" {
 		p, err := hierarchy.NewCodePattern(h.CodeRegex)

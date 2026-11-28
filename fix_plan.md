@@ -51,7 +51,7 @@ Ordered task list for the Ralph loop. One item per iteration. `[ ]` open, `[x]` 
 - [x] `data.last_row` marker text (PLAN §4.1 "stop at marker text"): e.g. `last_row_marker: '^Quelle'` ends the data area
 - [x] Depth from indent / leading spaces for sheets without numbering (PLAN §4.2 fallback, `label.depth_from: code | indent | spaces`)
 - [x] Footer options (PLAN §4.3 steps 3, 6): `sort_order` at the footer row (configurable), and Σ children for captions without values and without footer (behind an option)
-- [ ] Per-node `sign` override in the config (PLAN §6 "sign conventions", §9.5): expenses shown positive but subtracted
+- [x] Per-node `sign` override in the config (PLAN §6 "sign conventions", §9.5): expenses shown positive but subtracted
 - [ ] Batch (PLAN §7): `--in` glob, one Parquet per file, or `--merge` into one file
 
 ## Open questions

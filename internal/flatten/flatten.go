@@ -68,7 +68,7 @@ func Flatten(sh *excel.Sheet, l *layout.Layout, t *hierarchy.Tree, m Meta) Resul
 			if row != 0 {
 				c := cells[i]
 				cv := ParseCell(c, m.Values)
-				r.Value, r.ValueRaw = ptr16(cv.Value), cv.Raw
+				r.Value, r.ValueRaw = ptr16(signed(cv.Value, n.Sign)), cv.Raw // value_raw keeps the sheet's text
 				r.IsFormula, r.Formula = c.IsFormula(), model.StrOrNil(c.Formula)
 				r.SourceCell = model.Str(c.Ref)
 				if issue(cv.Status) {
@@ -155,7 +155,7 @@ func childSum(sh *excel.Sheet, n *hierarchy.Node, col int, o ValueOptions) (mode
 			v, ok = childSum(sh, ch, col, o)
 		case row != 0:
 			if cv := ParseCell(sh.Cell(row, col), o); cv.Value != nil {
-				v, ok = *cv.Value, true
+				v, ok = *signed(cv.Value, ch.Sign), true // Σ of output values
 			}
 		}
 		if ok {
@@ -171,6 +171,15 @@ func issue(s ValueStatus) bool {
 		return true
 	}
 	return false
+}
+
+// signed applies a node's output sign (hierarchy.signs).
+func signed(d *model.Decimal, sign int) *model.Decimal {
+	if d == nil || sign >= 0 {
+		return d
+	}
+	neg := d.Neg()
+	return &neg
 }
 
 func ptr16(d *model.Decimal) *[16]byte {

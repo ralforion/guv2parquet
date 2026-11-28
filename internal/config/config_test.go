@@ -150,6 +150,8 @@ func TestParseErrors(t *testing.T) {
 		{"columns:\n  types: [a]", "must be a mapping"},
 		{"columns:\n  expect:\n    - {col: '1', header: x}", `"1" is no column letter`},
 		{"hierarchy:\n  max_levels: 5", "only 4 is supported"},
+		{"hierarchy:\n  signs:\n    '3': 2", "must be -1 or 1"},
+		{"hierarchy:\n  signs: [3]", "must be a mapping of position to -1 or 1"},
 		{"data:\n  label:\n    depth_from: tabs", `"tabs" is not one of code, indent, spaces`},
 		{"data:\n  label:\n    depth_from: indent", "needs data.label.code_col (the label column) and header.entity_code_row"},
 		{"header:\n  entity_code_row: 1\ndata:\n  label:\n    code_col: A\n    depth_from: spaces\nhierarchy:\n  code_regex: '^(\\d+) (.+)$'", "exclude each other"},
@@ -254,6 +256,22 @@ func TestSectionTotalOptions(t *testing.T) {
 	h, _ := c.HierarchyOptions()
 	if h.Footer.SortOrder != "footer" || h.Footer.MissingValues != "sum_children" {
 		t.Errorf("footer options = %+v", h.Footer)
+	}
+}
+
+func TestSignsOption(t *testing.T) {
+	c, err := Parse([]byte("hierarchy:\n  signs:\n    '3': -1\n    Personalaufwand: -1\n    '3.2': 1\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, _ := c.HierarchyOptions()
+	want := []hierarchy.SignOverride{{Ref: "3", Sign: -1}, {Ref: "Personalaufwand", Sign: -1}, {Ref: "3.2", Sign: 1}}
+	if len(h.Signs) != 3 || h.Signs[0] != want[0] || h.Signs[1] != want[1] || h.Signs[2] != want[2] {
+		t.Errorf("signs = %+v", h.Signs)
+	}
+	out, err := c.Marshal("x")
+	if err != nil || !strings.Contains(string(out), "\"3\": -1") {
+		t.Errorf("marshal = %s, %v", out, err)
 	}
 }
 

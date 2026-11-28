@@ -367,7 +367,7 @@ Run after flattening; output a report (console summary + `--report report.csv`).
 | Calc totals: recomputed from the `calc_component` rows ≠ sheet value (per entity); definition ambiguous or not derivable | warning |
 | Calc totals never part of a hierarchy rollup | error |
 | Rollup: `aggregate ≈ Σ children` per entity (tolerance e.g. 0.5 × unit) | warning — expected to find manual corrections! |
-| Sign conventions (expenses shown positive but subtracted) → per-node `sign` override in config | config |
+| Sign conventions (expenses shown positive but subtracted) → per-node `sign` override in config (`hierarchy.signs`: position code or name → `-1` / `1`; applies to the position and everything below it, the closest override wins; output `value` × sign, `value_raw` unchanged; calc-total definitions — written in sheet terms — become output terms: `comp_sign = sign(calc total) × sign in the sheet × sign(component)`) | config |
 | Calc totals vs formula (optional: parse the sheet's own `SUM()`/`+`/`-` formulas for the rollup definition) | phase 2 |
 | Excel error values in cells | error |
 | Entity header empty or duplicate | error |
@@ -475,7 +475,7 @@ Optional: a Dremio view (VDS) per level for BI tools.
 4. **Unit**: store displayed values (TEUR) or scale to EUR?
    **Decided:** store as displayed + `unit_factor` (§2.2); reference file is EUR → 1.
 5. **Sign convention**: expenses negative or positive in the sheet?
-   **Decided:** signs already applied (§2.3 #6); per-node `sign` override via config later.
+   **Decided:** signs already applied (§2.3 #6); per-node `sign` override via config (`hierarchy.signs`, §6) for sheets that show expenses positive.
 6. **Multiple sheets** (e.g. one per period or ACT/PLAN) in one workbook?
    **Decided (2026-11-28):** one sheet per run (`--sheet` / config, default = first sheet); other sheets ignored. Batch over files: M7.
 7. **Elimination/consolidated columns**: keep as `column_type` rows or drop?

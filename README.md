@@ -206,6 +206,7 @@ hierarchy:
   unnumbered: calc_total        # calc_total | skip | error
   skip_rows_regex: '^(davon|nachrichtlich)'
   section_totals: {position: auto, style_only: warn, header_with_values: keep_header, sort_order: caption, missing_values: "null"}
+  signs: {"4": -1, Personalaufwand: -1}   # expenses shown positive: output value × -1 (sheet-term definitions are adjusted)
   calc_total_definitions:       # decisive (calc_source = config)
     Rohergebnis: ["+1", "+2", "-3"]
     EBITDA: ["+Rohergebnis", "-4", "-5"]

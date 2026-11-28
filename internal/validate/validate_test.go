@@ -315,3 +315,42 @@ func TestValidateComputedAggregates(t *testing.T) {
 		t.Errorf("computed aggregates must validate cleanly: %v", findings(rep))
 	}
 }
+
+// TestValidateSignOverrides: with expenses flipped, the output is
+// consistent — rollups and recomputed calc totals match.
+func TestValidateSignOverrides(t *testing.T) {
+	sh, err := excel.Load(workbook(t, [][]any{
+		{"Nr", "Text", "C100 Alpha", "Gesamt"},
+		{"1", "Umsatz", 100, 100},
+		{"2", "Material", fx{30, "C4+C5"}, fx{30, "D4+D5"}},
+		{"2.1", "Roh", 20, 20},
+		{"2.2", "Fremd", 10, 10},
+		{nil, "Rohergebnis", fx{70, "C2-C3"}, fx{70, "D2-D3"}},
+	}), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, _ := layout.Detect(sh)
+	opts := hierarchy.DefaultOptions()
+	opts.Signs = []hierarchy.SignOverride{{Ref: "Material", Sign: -1}}
+	tree, err := hierarchy.Build(sh, l, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := flatten.Flatten(sh, l, tree, flatten.Meta{Scenario: "ACT", Values: flatten.DefaultValueOptions()})
+	values := map[string]string{}
+	for _, r := range res.Records {
+		if r.RecordType == model.RecordValue && str(r.EntityCode) == "C100" {
+			values[label(&r)] = model.DecimalFromBytes16(*r.Value).String()
+		}
+		if r.RecordType == model.RecordValue && str(r.Lvl1) == "Rohergebnis" && str(r.CalcFormula) != "[1] + [2]" {
+			t.Errorf("calc_formula = %s", str(r.CalcFormula))
+		}
+	}
+	if values["2 Material"] != "-30.0000" || values["2.1 Roh"] != "-20.0000" || values["1 Umsatz"] != "100.0000" || values["Rohergebnis"] != "70.0000" {
+		t.Errorf("values = %v", values)
+	}
+	if rep := Validate(Input{Layout: l, Tree: tree, Records: res.Records, Issues: res.Issues}, DefaultOptions()); len(rep.Findings) != 0 {
+		t.Errorf("flipped output must validate cleanly: %v", findings(rep))
+	}
+}

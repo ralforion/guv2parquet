@@ -59,6 +59,8 @@ hierarchy:
     header_with_values: keep_header   # caption AND footer have values: keep_header | keep_footer | error
     sort_order: caption       # sort_order of a section with footer: caption | footer (total below its children)
     missing_values: "null"    # caption without values and footer: null (+ warning) | sum_children (total_position = computed)
+  # signs:                    # expenses shown positive but subtracted: flip a position and everything below it
+  #   "4": -1                 # by code or name; the closest override wins ("4.2": 1 exempts a part)
   # calc_total_definitions:   # decisive (calc_source = config); otherwise from formulas / value search
   #   "3. Gesamtleistung": ["+1", "+2"]                       # components: section code or calc-total name
   #   "7. EBITDA": ["+3. Gesamtleistung", "+4", "+5", "+6"]
