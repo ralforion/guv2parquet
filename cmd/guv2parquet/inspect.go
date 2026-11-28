@@ -1,0 +1,191 @@
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"io"
+	"strings"
+	"text/tabwriter"
+
+	"github.com/spf13/cobra"
+
+	"github.com/ralforion/guv2parquet/internal/excel"
+	"github.com/ralforion/guv2parquet/internal/layout"
+)
+
+// maxListedIssues caps the cell refs listed per warning line.
+const maxListedIssues = 10
+
+func runInspect(cmd *cobra.Command, o *inspectOptions) error {
+	if o.config != "" {
+		return fmt.Errorf("inspect --config: %w", errNotImplemented)
+	}
+	if o.writeConfig != "" {
+		return fmt.Errorf("inspect --write-config: %w", errNotImplemented)
+	}
+	if o.rows < 0 {
+		return fmt.Errorf("inspect: --rows must be >= 0, got %d", o.rows)
+	}
+	wb, err := excel.Open(o.in)
+	if err != nil {
+		return err
+	}
+	defer wb.Close()
+	sh, err := wb.ReadSheet(o.sheet)
+	if err != nil {
+		return err
+	}
+	l, err := layout.Detect(sh)
+	if err != nil {
+		return err
+	}
+	var buf bytes.Buffer
+	if err := printInspect(&buf, o.in, wb.SheetNames(), sh, l, o.rows); err != nil {
+		return err
+	}
+	_, err = io.WriteString(cmd.OutOrStdout(), trimTrailingSpace(buf.String()))
+	return err
+}
+
+// trimTrailingSpace removes the padding tabwriter leaves after empty last cells.
+func trimTrailingSpace(s string) string {
+	lines := strings.Split(s, "\n")
+	for i, line := range lines {
+		lines[i] = strings.TrimRight(line, " ")
+	}
+	return strings.Join(lines, "\n")
+}
+
+// printInspect writes the detected layout and the first maxRows labelled data
+// rows (0 = all) in a human-readable form.
+func printInspect(out io.Writer, path string, sheets []string, sh *excel.Sheet, l *layout.Layout, maxRows int) error {
+	tw := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
+	p := func(format string, args ...any) { fmt.Fprintf(tw, format, args...) }
+
+	listed := make([]string, len(sheets))
+	for i, s := range sheets {
+		listed[i] = s
+		if s == sh.Name {
+			listed[i] += " (selected)"
+		}
+	}
+	p("File:\t%s\n", path)
+	p("Sheets:\t%s\n", strings.Join(listed, ", "))
+	p("Used range:\t%d rows x %d columns\n", sh.MaxRow, sh.MaxCol)
+	p("Header row:\t%d\n", l.HeaderRow)
+	if l.LabelMode == layout.Split {
+		p("Labels:\tsplit, code column %s, text column %s\n", colName(l.CodeCol), colName(l.TextCol))
+	} else {
+		p("Labels:\tcombined, column %s\n", colName(l.CodeCol))
+	}
+	p("Data rows:\t%d-%d (%d rows)\n", l.FirstDataRow, l.LastDataRow, l.LastDataRow-l.FirstDataRow+1)
+	if err := tw.Flush(); err != nil {
+		return err
+	}
+
+	p("\nValue columns (%d):\n", len(l.ValueCols))
+	p("  COL\tTYPE\tENTITY_CODE\tENTITY_NAME\tHEADER\n")
+	for _, vc := range l.ValueCols {
+		p("  %s\t%s\t%s\t%s\t%s\n", vc.Letter, vc.Type, vc.EntityCode, vc.EntityName, vc.Header)
+	}
+	if err := tw.Flush(); err != nil {
+		return err
+	}
+
+	formulaCol := firstEntityCol(l)
+	if maxRows == 0 {
+		p("\nData rows (all):\n")
+	} else {
+		p("\nData rows (first %d):\n", maxRows)
+	}
+	head := []string{"ROW"}
+	if l.LabelMode == layout.Split {
+		head = append(head, "CODE", "TEXT")
+	} else {
+		head = append(head, "LABEL")
+	}
+	for _, vc := range l.ValueCols {
+		head = append(head, vc.Letter)
+	}
+	if formulaCol != nil {
+		head = append(head, "FORMULA ("+formulaCol.Letter+")")
+	}
+	p("  %s\n", strings.Join(head, "\t"))
+	printed := 0
+	for row := l.FirstDataRow; row <= l.LastDataRow && (maxRows == 0 || printed < maxRows); row++ {
+		code, text := sh.Cell(row, l.CodeCol).Value, sh.Cell(row, l.TextCol).Value
+		if strings.TrimSpace(code) == "" && strings.TrimSpace(text) == "" {
+			continue
+		}
+		cells := []string{fmt.Sprint(row)}
+		if l.LabelMode == layout.Split {
+			cells = append(cells, code, text)
+		} else {
+			cells = append(cells, code)
+		}
+		for _, vc := range l.ValueCols {
+			cells = append(cells, cellText(sh.Cell(row, vc.Col)))
+		}
+		if formulaCol != nil {
+			cells = append(cells, sh.Cell(row, formulaCol.Col).Formula)
+		}
+		p("  %s\n", strings.Join(cells, "\t"))
+		printed++
+	}
+	if err := tw.Flush(); err != nil {
+		return err
+	}
+
+	missing, errs := cellIssues(sh, l)
+	if len(missing) > 0 || len(errs) > 0 {
+		p("\nWarnings:\n")
+		if len(missing) > 0 {
+			p("  formula cells without cached value (save the file in Excel): %d (%s)\n", len(missing), refList(missing))
+		}
+		if len(errs) > 0 {
+			p("  cells with Excel error values: %d (%s)\n", len(errs), refList(errs))
+		}
+	}
+	return tw.Flush()
+}
+
+func firstEntityCol(l *layout.Layout) *layout.ValueColumn {
+	for i := range l.ValueCols {
+		if l.ValueCols[i].Type == layout.Entity {
+			return &l.ValueCols[i]
+		}
+	}
+	return nil
+}
+
+// cellText is the raw cached value; formula cells without cache show "?".
+func cellText(c excel.Cell) string {
+	if c.MissingCache() {
+		return "?"
+	}
+	return c.Value
+}
+
+// cellIssues lists value cells in data rows with a missing cache or an error value.
+func cellIssues(sh *excel.Sheet, l *layout.Layout) (missing, errs []string) {
+	for row := l.FirstDataRow; row <= l.LastDataRow; row++ {
+		for _, vc := range l.ValueCols {
+			switch c := sh.Cell(row, vc.Col); {
+			case c.MissingCache():
+				missing = append(missing, c.Ref)
+			case c.Kind == excel.KindError:
+				errs = append(errs, c.Ref)
+			}
+		}
+	}
+	return missing, errs
+}
+
+func refList(refs []string) string {
+	if len(refs) <= maxListedIssues {
+		return strings.Join(refs, ", ")
+	}
+	return strings.Join(refs[:maxListedIssues], ", ") + fmt.Sprintf(", ... %d more", len(refs)-maxListedIssues)
+}
+
+func colName(col int) string { return excel.ColumnName(col) }

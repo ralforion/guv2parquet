@@ -22,8 +22,12 @@ func TestCommands(t *testing.T) {
 		{name: "convert missing out", args: []string{"convert", "--in", "a.xlsx"}, wantErrMsg: `required flag(s) "out" not set`},
 		{name: "convert missing in", args: []string{"convert", "--out", "a.parquet"}, wantErrMsg: `required flag(s) "in" not set`},
 		{name: "convert positional arg", args: []string{"convert", "--in", "a.xlsx", "--out", "a.parquet", "extra"}, wantErrMsg: "unknown command"},
-		{name: "inspect stub", args: []string{"inspect", "--in", "a.xlsx"}, wantErr: errNotImplemented},
-		{name: "inspect write-config", args: []string{"inspect", "--in", "a.xlsx", "--write-config", "l.yaml"}, wantErr: errNotImplemented},
+		{name: "inspect missing file", args: []string{"inspect", "--in", "does-not-exist.xlsx"}, wantErrMsg: "open workbook"},
+		{name: "inspect config (M7)", args: []string{"inspect", "--in", refWorkbook, "--config", "c.yaml"}, wantErr: errNotImplemented},
+		{name: "inspect write-config (M7)", args: []string{"inspect", "--in", refWorkbook, "--write-config", "l.yaml"}, wantErr: errNotImplemented},
+		{name: "inspect negative rows", args: []string{"inspect", "--in", refWorkbook, "--rows", "-1"}, wantErrMsg: "--rows must be >= 0"},
+		{name: "inspect unknown sheet", args: []string{"inspect", "--in", refWorkbook, "--sheet", "Nope"}, wantErrMsg: "sheet not found"},
+		{name: "inspect reference", args: []string{"inspect", "--in", refWorkbook}, wantOut: "Header row:  1"},
 		{name: "inspect missing in", args: []string{"inspect"}, wantErrMsg: `required flag(s) "in" not set`},
 		{name: "validate stub", args: []string{"validate", "--in", "a.xlsx", "--strict", "--report", "r.csv"}, wantErr: errNotImplemented},
 		{name: "validate missing in", args: []string{"validate"}, wantErrMsg: `required flag(s) "in" not set`},
@@ -69,7 +73,8 @@ func TestRunExitCode(t *testing.T) {
 		wantErr  string
 	}{
 		{name: "help", args: []string{"--help"}, wantCode: 0},
-		{name: "not implemented", args: []string{"inspect", "--in", "a.xlsx"}, wantCode: 1, wantErr: "error: inspect: not implemented"},
+		{name: "not implemented", args: []string{"validate", "--in", "a.xlsx"}, wantCode: 1, wantErr: "error: validate: not implemented"},
+		{name: "inspect ok", args: []string{"inspect", "--in", refWorkbook, "--rows", "1"}, wantCode: 0},
 		{name: "bad flag", args: []string{"convert"}, wantCode: 1, wantErr: "required flag"},
 	}
 	for _, tt := range tests {

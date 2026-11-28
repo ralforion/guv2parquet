@@ -5,7 +5,7 @@ Go CLI: hierarchical GuV Excel → flat Parquet for Dremio. Spec: `design/PLAN.m
 ## Commands
 - Build: `go build ./...`
 - Check: `go vet ./...`
-- Test: `go test ./...` (update golden files: `go test ./... -update`)
+- Test: `go test ./...` (update golden files: `UPDATE_GOLDEN=1 go test ./...`, or `go test ./<pkg> -update` for one package)
 - Run: `go run ./cmd/guv2parquet convert --in testdata/GuV_Beispiel.xlsx --out out/guv.parquet`
 
 ## Conventions
@@ -22,3 +22,4 @@ Go CLI: hierarchical GuV Excel → flat Parquet for Dremio. Spec: `design/PLAN.m
 - excelize fixtures: `SetCellValue` drops a formula → set the cached value first, then `SetCellFormula` (stores `t="str"`; `excel.kindOf` treats numeric text as number).
 - `excel.Style.FontColor` of default cells is the resolved theme colour `000000`, not ""; the reference file fills calc-total rows `FFF2CC`, inputs have font `0000FF`.
 - `layout` counts only string cells as position codes (numeric-typed codes would collide with values); test fixtures via `buildSheet(t, [][]any{...})` with `fx{v, f}` for formula cells.
+- `go test ./... -update` fails in packages that don't define `-update` → golden helpers also honour `UPDATE_GOLDEN=1` (see `cmd/guv2parquet/inspect_test.go`).

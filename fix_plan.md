@@ -9,7 +9,7 @@ Ordered task list for the Ralph loop. One item per iteration. `[ ]` open, `[x]` 
 ## M1 Excel reading
 - [x] `internal/excel`: load workbook via excelize; per cell: cached value, formula, type, style (bold, fill colour, borders, indent), comment; merged ranges
 - [x] `internal/layout`: auto-detect header row, code column, text column, value columns; parse header `Name (PC 1000)` → entity_code/entity_name; classify column_type (`entity`/`elimination`/`consolidated`)
-- [ ] `inspect` prints detected layout + first rows; test against `testdata/GuV_Beispiel.xlsx`
+- [x] `inspect` prints detected layout + first rows; test against `testdata/GuV_Beispiel.xlsx`
 
 ## M2 Hierarchy
 - [ ] `internal/hierarchy`: parse/normalise codes (`1.` → `1`, `1.1`), stack-based tree up to 4 levels, parent gaps (virtual parent + warning), duplicate codes (error)
@@ -37,7 +37,7 @@ Ordered task list for the Ralph loop. One item per iteration. `[ ]` open, `[x]` 
 - [ ] `is_manual` detection (constant among formulas, fill colour, comment) with synthetic fixture
 
 ## M7 Polish
-- [ ] Optional YAML config (PLAN §4.1): load, override auto-detection; `inspect --write-config`
+- [ ] Optional YAML config (PLAN §4.1): load, override auto-detection; `inspect --write-config`; wire `--config` into inspect/convert/validate (inspect returns "not implemented" for both flags until then)
 - [ ] README with usage + Dremio views/queries from PLAN §8 (incl. `guv_thereof`)
 
 ## Open questions

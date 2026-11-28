@@ -1,0 +1,45 @@
+File:        ../../testdata/GuV_Beispiel.xlsx
+Sheets:      GuV (selected), Info
+Used range:  28 rows x 8 columns
+Header row:  1
+Labels:      split, code column A, text column B
+Data rows:   2-28 (27 rows)
+
+Value columns (6):
+  COL  TYPE          ENTITY_CODE  ENTITY_NAME      HEADER
+  C    entity        PC 1000      BU 1 Industrie   BU 1 Industrie (PC 1000)
+  D    entity        PC 2000      BU 2 Consumer    BU 2 Consumer (PC 2000)
+  E    entity        PC 3000      BU 3 Digital     BU 3 Digital (PC 3000)
+  F    entity        PC 9000      Corporate HQ     Corporate HQ (PC 9000)
+  G    elimination   PC 9999      IC-Eliminierung  IC-Eliminierung (PC 9999)
+  H    consolidated  Gesamt                        Gesamt
+
+Data rows (all):
+  ROW  CODE  TEXT                                            C         D         E         F         G        H         FORMULA (C)
+  2    1.    Umsatzerloese                                   12050000  8190000   4115000   0         -650000  23705000  C3+C4
+  3    1.1   Umsatzerloese (Brutto)                          12500000  8400000   4200000   0         -650000  24450000
+  4    1.2   Erloesschmaelerungen                            -450000   -210000   -85000    0         0        -745000
+  5    2.    Sonstige betriebliche Ertraege                  320000    150000    45000     180000    -180000  515000    C6+C7
+  6    2.1   Ertraege aus Weiterverrechnungen / IC           120000    60000     15000     180000    -180000  195000
+  7    2.2   Uebrige sonstige betriebliche Ertraege          200000    90000     30000     0         0        320000
+  8    3.    Gesamtleistung                                  12370000  8340000   4160000   180000    -830000  24220000  C2+C5
+  9    4.    Materialaufwand                                 -4800000  -3100000  -1250000  -120000   650000   -8620000  C10+C11
+  10   4.1   Roh-, Hilfs- und Betriebsstoffe / Wareneinsatz  -4150000  -2750000  -950000   -50000    650000   -7250000
+  11   4.2   Bezogene Leistungen                             -650000   -350000   -300000   -70000    0        -1370000
+  12   5.    Personalaufwand                                 -2950000  -2400000  -1650000  -850000   180000   -7670000  C13+C14
+  13   5.1   Loehne und Gehaelter                            -2420000  -1970000  -1360000  -700000   180000   -6270000
+  14   5.2   Soziale Abgaben und Altersvorsorge              -530000   -430000   -290000   -150000   0        -1400000
+  15   6.    Sonstige betriebliche Aufwendungen              -480000   -310000   -190000   -95000    0        -1075000  C16+C17
+  16   6.1   Vertriebs- und Marketingkosten                  -210000   -175000   -95000    -10000    0        -490000
+  17   6.2   IT-, Raum- und Verwaltungskosten                -270000   -135000   -95000    -85000    0        -585000
+  18   7.    EBITDA                                          4140000   2530000   1070000   -885000   0        6855000   C8+C9+C12+C15
+  19   8.    Abschreibungen                                  -1450000  -1100000  -620000   -420000   0        -3590000  C20+C21
+  20   8.1   Abschreibungen auf Sachanlagen                  -1120000  -820000   -290000   -260000   0        -2490000
+  21   8.2   Abschreibungen auf immaterielle VG              -330000   -280000   -330000   -160000   0        -1100000
+  22   9.    EBIT                                            2690000   1430000   450000    -1305000  0        3265000   C18+C19
+  23   10.   Konzernumlagen (CO)                             -350000   -280000   -140000   -150000   0        -920000
+  24   11.   EBIT nach Umlagen                               2340000   1150000   310000    -1455000  0        2345000   C22+C23
+  25   12.   Finanzergebnis                                  -85000    -40000    -15000    -210000   0        -350000
+  26   13.   EBT                                             2255000   1110000   295000    -1665000  0        1995000   C24+C25
+  27   14.   Ertragsteuern                                   -676500   -333000   -88500    499500    0        -598500
+  28   15.   Jahresueberschuss                               1578500   777000    206500    -1165500  0        1396500   C26+C27

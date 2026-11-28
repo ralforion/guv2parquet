@@ -39,6 +39,7 @@ type convertOptions struct {
 type inspectOptions struct {
 	commonOptions
 	writeConfig string
+	rows        int
 }
 
 type validateOptions struct {
@@ -105,6 +106,7 @@ func newInspectCmd() *cobra.Command {
 	}
 	o.register(cmd)
 	cmd.Flags().StringVar(&o.writeConfig, "write-config", "", "write the detected layout as YAML config to this path")
+	cmd.Flags().IntVar(&o.rows, "rows", 20, "number of data rows to print (0 = all)")
 	return cmd
 }
 
@@ -127,10 +129,6 @@ func newValidateCmd() *cobra.Command {
 
 func runConvert(_ *cobra.Command, _ *convertOptions) error {
 	return fmt.Errorf("convert: %w", errNotImplemented)
-}
-
-func runInspect(_ *cobra.Command, _ *inspectOptions) error {
-	return fmt.Errorf("inspect: %w", errNotImplemented)
 }
 
 func runValidate(_ *cobra.Command, _ *validateOptions) error {

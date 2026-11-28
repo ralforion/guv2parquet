@@ -38,6 +38,16 @@ var errorLiterals = map[string]bool{
 	"#FIELD!": true, "#BLOCKED!": true, "#CONNECT!": true, "#BUSY!": true, "#UNKNOWN!": true,
 }
 
+// ColumnName returns the column letters for a 1-based index (3 → "C");
+// "" for an invalid index.
+func ColumnName(col int) string {
+	name, err := excelize.ColumnNumberToName(col)
+	if err != nil {
+		return ""
+	}
+	return name
+}
+
 // IsErrorValue reports whether s is an Excel error literal like "#REF!".
 func IsErrorValue(s string) bool { return errorLiterals[strings.TrimSpace(s)] }
 
