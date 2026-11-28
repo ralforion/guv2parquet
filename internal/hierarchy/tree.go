@@ -57,11 +57,14 @@ type Node struct {
 	Label    string // full label for lvlN: raw code + " " + name, or the name alone
 	Depth    int    // 1..4; 0 for the grand total
 	Type     NodeType
-	Row      int    // source row; for virtual nodes the row of their first child
-	Ref      string // label cell reference ("A5"); "" for virtual nodes
-	Virtual  bool   // created for a parent gap
+	Row      int     // source row; for virtual nodes the row of their first child
+	Ref      string  // label cell reference ("A5"); "" for virtual nodes
+	Virtual  bool    // created for a parent gap
+	Kind     SegKind // numbering scheme of the node's own (last) code segment, resolved; 0 if unnumbered
 	Parent   *Node
 	Children []*Node
+
+	ownKind SegKind // context-free kind of the last segment (may be SegAmbiguous)
 }
 
 // Path returns the nodes from level 1 down to n. The grand total has an empty path.
@@ -164,6 +167,7 @@ func BuildRows(rows []Row, opts Options) (*Tree, error) {
 			}
 		}
 	}
+	b.resolveKinds()
 	if err := errors.Join(b.errs...); err != nil {
 		return nil, err
 	}
@@ -206,7 +210,7 @@ func (b *builder) add(r Row) {
 	}
 	n := &Node{
 		Code: key, RawCode: code.Raw, Name: text, Label: label(code.Raw, text),
-		Depth: code.Depth(), Row: r.Row, Ref: r.Ref,
+		Depth: code.Depth(), Row: r.Row, Ref: r.Ref, ownKind: code.Kinds[len(code.Kinds)-1],
 	}
 	if n.Depth > 1 {
 		parent := b.parentFor(r, code)
@@ -245,8 +249,8 @@ func (b *builder) parentFor(r Row, code Code) *Node {
 		b.warn(r, "position %s appears after its parent %s (%s) was closed; attached to it", code, pc, p.Ref)
 		return p
 	}
-	pcode, _ := ParseCode(pc)
-	v := &Node{Code: pc, Label: pc, Depth: pcode.Depth(), Row: r.Row, Virtual: true}
+	pcode := code.Parent() // not re-parsed: "B" of "B.ii.1" alone is no valid code
+	v := &Node{Code: pc, Label: pc, Depth: pcode.Depth(), Row: r.Row, Virtual: true, ownKind: pcode.Kinds[len(pcode.Kinds)-1]}
 	if v.Depth > 1 { // resolve the grandparent first: nodes and warnings top-down
 		gp := b.parentFor(r, pcode)
 		v.Parent = gp
@@ -301,6 +305,27 @@ func (b *builder) addUnnumbered(r Row, name string) {
 	n := &Node{Name: name, Label: name, Depth: 1, Type: CalcTotal, Row: r.Row, Ref: r.Ref}
 	b.byLabel[folded] = n
 	b.push(n)
+}
+
+// resolveKinds resolves the segment kinds per sibling group: all numbered
+// level-1 nodes, and the children of each node.
+func (b *builder) resolveKinds() {
+	groups := [][]*Node{nil}
+	for _, n := range b.t.Nodes {
+		if n.Depth == 1 && n.Code != "" {
+			groups[0] = append(groups[0], n)
+		}
+		if len(n.Children) > 0 {
+			groups = append(groups, n.Children)
+		}
+	}
+	for _, g := range groups {
+		for _, n := range resolveKinds(g) {
+			b.t.Warnings = append(b.t.Warnings, Warning{Row: n.Row, Ref: n.Ref, Message: fmt.Sprintf(
+				"code %s: %q may be a letter or a Roman numeral; read as letter (set code_regex in the config if wrong)",
+				n.Code, lastSegment(n.Code))})
+		}
+	}
 }
 
 func label(rawCode, text string) string {

@@ -39,6 +39,117 @@ func TestParseCode(t *testing.T) {
 	}
 }
 
+func TestParseCodeFormats(t *testing.T) {
+	N, R, L, A := SegNumber, SegRoman, SegLetter, SegAmbiguous
+	tests := []struct {
+		in    string
+		norm  string
+		kinds []SegKind
+		ok    bool
+	}{
+		{"IV.", "IV", []SegKind{R}, true},
+		{"xii.", "xii", []SegKind{R}, true},
+		{"A.", "A", []SegKind{L}, true},
+		{"I.", "I", []SegKind{A}, true},
+		{"2.1.a", "2.1.a", []SegKind{N, N, L}, true},
+		{"2.1.c", "2.1.c", []SegKind{N, N, A}, true},
+		{"A.II.3", "A.II.3", []SegKind{L, R, N}, true},
+		{"B.1", "B.1", []SegKind{L, N}, true},
+		{"10", "10", []SegKind{N}, true},
+		{"IV", "", nil, false},   // no digit, no dot: a word
+		{"EBIT", "", nil, false}, // ditto
+		{"IIII.", "", nil, false},
+		{"IC.", "", nil, false},
+		{"Iv.", "", nil, false},
+		{"AB.", "", nil, false},
+		{"1.ab", "", nil, false},
+		{"Ä.", "", nil, false},
+		{"2-1", "", nil, false},
+	}
+	for _, tt := range tests {
+		c, ok := ParseCode(tt.in)
+		if ok != tt.ok || c.String() != tt.norm || fmt.Sprint(c.Kinds) != fmt.Sprint(tt.kinds) {
+			t.Errorf("ParseCode(%q) = %q %v %v, want %q %v %v", tt.in, c, c.Kinds, ok, tt.norm, tt.kinds, tt.ok)
+		}
+	}
+}
+
+func TestCodeParent(t *testing.T) {
+	c, _ := ParseCode("B.ii.1")
+	p := c.Parent()
+	if p.String() != "B.ii" || fmt.Sprint(p.Kinds) != fmt.Sprint([]SegKind{SegLetter, SegRoman}) || p.Parent().String() != "B" {
+		t.Errorf("Parent = %q %v, grandparent %q", p, p.Kinds, p.Parent())
+	}
+	if top := p.Parent().Parent(); top.Depth() != 0 {
+		t.Errorf("parent of level 1 = %+v, want zero", top)
+	}
+}
+
+func TestRomanAndLetterValue(t *testing.T) {
+	for in, want := range map[string]int{"I": 1, "iv": 4, "IX": 9, "XIV": 14, "MCMXC": 1990, "xl": 40} {
+		if got := romanValue(in); got != want {
+			t.Errorf("romanValue(%q) = %d, want %d", in, got, want)
+		}
+	}
+	for in, want := range map[string]int{"A": 1, "c": 3, "I": 9, "Z": 26} {
+		if got := letterValue(in); got != want {
+			t.Errorf("letterValue(%q) = %d, want %d", in, got, want)
+		}
+	}
+}
+
+func TestSegKindResolution(t *testing.T) {
+	tests := []struct {
+		name     string
+		rows     []Row
+		kinds    string   // "code=kind" per numbered node, sheet order
+		warnings []string // substrings
+	}{
+		{"letters H, I, J", rows("H.;h", "I.;i", "J.;j"), "H=letter I=letter J=letter", nil},
+		{"roman I, II, III", rows("I.;a", "II.;b", "III.;c"), "I=roman II=roman III=roman", nil},
+		{"roman III, IV, V", rows("III.;a", "IV.;b", "V.;c"), "III=roman IV=roman V=roman", nil},
+		{"lone I is roman", rows("I.;Umsatz"), "I=roman", nil},
+		{"C, D count as letters", rows("C.;c", "D.;d"), "C=letter D=letter", nil},
+		{"lone V unresolved", rows("V.;v"), "V=letter", []string{`code V: "V" may be a letter or a Roman numeral`}},
+		{"I, X unresolved", rows("I.;i", "X.;x"), "I=letter X=letter", []string{`"I" may be`, `"X" may be`}},
+		{"mixed group uses previous sibling", rows("A.;a", "II.;b", "C.;c", "B.;b"), "A=letter II=roman C=roman B=letter", nil},
+		{"mixed group, ambiguous first uses next", rows("I.;a", "II.;b", "A.;c"), "I=roman II=roman A=letter", nil},
+		{
+			"HGB-style nesting with dots",
+			rows("A.;Erträge", "A.I;Umsatz", "A.II;Sonstige", "A.II.1;Mieten", "A.II.2;Zinsen", "B.;Aufwand", "B.I;Material", "B.I.a;Roh", "B.I.b;Fremd", "B.I.c;Energie"),
+			"A=letter A.I=roman A.II=roman A.II.1=number A.II.2=number B=letter B.I=roman B.I.a=letter B.I.b=letter B.I.c=letter",
+			nil,
+		},
+		{"combined roman labels", rows("I. Umsatz", "I.1 Inland", "II. Material"), "I=roman I.1=number II=roman", nil},
+		{"virtual parent kind", rows("A.;a", "B.ii.1;x"), "A=letter B=letter B.ii=roman B.ii.1=number", []string{"no parent row B;", "no parent row B.ii;"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tree, err := BuildRows(tt.rows, DefaultOptions())
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, n := range tree.Nodes {
+				if n.Code != "" {
+					got = append(got, n.Code+"="+n.Kind.String())
+				}
+			}
+			if g := strings.Join(got, " "); g != tt.kinds {
+				t.Errorf("kinds = %s\nwant    %s", g, tt.kinds)
+			}
+			if len(tree.Warnings) != len(tt.warnings) {
+				t.Fatalf("warnings = %v, want %v", tree.Warnings, tt.warnings)
+			}
+			for i, w := range tt.warnings {
+				if !strings.Contains(tree.Warnings[i].String(), w) {
+					t.Errorf("warning %d = %q, want containing %q", i, tree.Warnings[i], w)
+				}
+			}
+		})
+	}
+}
+
 func TestSplitLabel(t *testing.T) {
 	tests := []struct {
 		in, code, text string
@@ -50,6 +161,10 @@ func TestSplitLabel(t *testing.T) {
 		{"EBITDA", "", "EBITDA", false},
 		{"  Summe   2.1 ", "", "Summe 2.1", false},
 		{"", "", "", false},
+		{"IV. Abschreibungen", "IV", "Abschreibungen", true},
+		{"A. Umsatz", "A", "Umsatz", true},
+		{"EBIT nach Umlagen", "", "EBIT nach Umlagen", false},
+		{"Summe 2.1", "", "Summe 2.1", false},
 	}
 	for _, tt := range tests {
 		c, text, ok := SplitLabel(tt.in)
@@ -291,7 +406,7 @@ func TestBuildReferenceWorkbook(t *testing.T) {
 	if level2Leaves != 12 {
 		t.Errorf("level-2 leaves = %d, want 12", level2Leaves)
 	}
-	if n := tree.Find("7"); n == nil || n.Label != "7. EBITDA" || n.RawCode != "7." || n.Row != 18 || n.Ref != "A18" {
+	if n := tree.Find("7"); n == nil || n.Label != "7. EBITDA" || n.RawCode != "7." || n.Row != 18 || n.Ref != "A18" || n.Kind != SegNumber {
 		t.Errorf("node 7 = %+v", n)
 	}
 }

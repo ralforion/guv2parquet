@@ -58,8 +58,9 @@ var (
 	ErrNoValueColumns = errors.New("no value columns found")
 )
 
-// codeSeg is one code segment: up to 3 digits, a Roman numeral or a single letter.
-const codeSeg = `(?:\d{1,3}|[IVXLCDM]{1,6}|[A-Za-z])`
+// codeSeg is one code segment: up to 3 digits, a Roman numeral (upper or
+// lower case) or a single letter. hierarchy.ParseCode does the exact parsing.
+const codeSeg = `(?:\d{1,3}|[IVXLCDM]{1,6}|[ivxlcdm]{1,6}|[A-Za-z])`
 
 var (
 	codeOnlyRe  = regexp.MustCompile(`^\s*(` + codeSeg + `(?:\.` + codeSeg + `){0,3}\.?)\s*$`)
