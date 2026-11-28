@@ -43,3 +43,44 @@ Data rows (all):
   26   13.   EBT                                             2255000   1110000   295000    -1665000  0        1995000   C24+C25
   27   14.   Ertragsteuern                                   -676500   -333000   -88500    499500    0        -598500
   28   15.   Jahresueberschuss                               1578500   777000    206500    -1165500  0        1396500   C26+C27
+
+Hierarchy (27 positions):
+  ROW  LVL  CODE  LABEL                                                 TYPE        TOTAL   FORMULA
+  2    1    1     1. Umsatzerloese                                      aggregate   header  aggregate
+  3    2    1.1     1.1 Umsatzerloese (Brutto)                          leaf
+  4    2    1.2     1.2 Erloesschmaelerungen                            leaf
+  5    1    2     2. Sonstige betriebliche Ertraege                     aggregate   header  aggregate
+  6    2    2.1     2.1 Ertraege aus Weiterverrechnungen / IC           leaf
+  7    2    2.2     2.2 Uebrige sonstige betriebliche Ertraege          leaf
+  8    1    3     3. Gesamtleistung                                     calc_total          calc_total
+  9    1    4     4. Materialaufwand                                    aggregate   header  aggregate
+  10   2    4.1     4.1 Roh-, Hilfs- und Betriebsstoffe / Wareneinsatz  leaf
+  11   2    4.2     4.2 Bezogene Leistungen                             leaf
+  12   1    5     5. Personalaufwand                                    aggregate   header  aggregate
+  13   2    5.1     5.1 Loehne und Gehaelter                            leaf
+  14   2    5.2     5.2 Soziale Abgaben und Altersvorsorge              leaf
+  15   1    6     6. Sonstige betriebliche Aufwendungen                 aggregate   header  aggregate
+  16   2    6.1     6.1 Vertriebs- und Marketingkosten                  leaf
+  17   2    6.2     6.2 IT-, Raum- und Verwaltungskosten                leaf
+  18   1    7     7. EBITDA                                             calc_total          calc_total
+  19   1    8     8. Abschreibungen                                     aggregate   header  aggregate
+  20   2    8.1     8.1 Abschreibungen auf Sachanlagen                  leaf
+  21   2    8.2     8.2 Abschreibungen auf immaterielle VG              leaf
+  22   1    9     9. EBIT                                               calc_total          calc_total
+  23   1    10    10. Konzernumlagen (CO)                               leaf
+  24   1    11    11. EBIT nach Umlagen                                 calc_total          calc_total
+  25   1    12    12. Finanzergebnis                                    leaf
+  26   1    13    13. EBT                                               calc_total          calc_total
+  27   1    14    14. Ertragsteuern                                     leaf
+  28   1    15    15. Jahresueberschuss                                 calc_total          calc_total
+
+Unnumbered rows (0):
+
+Calc-total definitions (6 calc totals, 14 components):
+  ROW  CALC TOTAL             SOURCE   DEFINITION
+  8    3. Gesamtleistung      formula  [1] + [2]
+  18   7. EBITDA              formula  [3. Gesamtleistung] + [4] + [5] + [6]
+  22   9. EBIT                formula  [7. EBITDA] + [8]
+  24   11. EBIT nach Umlagen  formula  [9. EBIT] + [10]
+  26   13. EBT                formula  [11. EBIT nach Umlagen] + [12]
+  28   15. Jahresueberschuss  formula  [13. EBT] + [14]

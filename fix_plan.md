@@ -19,7 +19,7 @@ Ordered task list for the Ralph loop. One item per iteration. `[ ]` open, `[x]` 
 - [x] Calc-total definitions → components with signs (PLAN §4.5); golden: 14 components for the test file — build from `Node.Formulas[].Terms/Nodes` (consensus across entity columns), `calc_formula` text like `[EBITDA] - [6]`
 - [x] Footer-total recognition (PLAN §4.3) with synthetic fixture generated in Go
 - [x] Value-search fallback for calc totals without formulas (PLAN §4.5 step 3) with synthetic fixture — runs where `Node.Calc == nil` (today: warning "no definition derivable"), sets `SourceValueSearch`
-- [ ] `inspect` prints the hierarchy (PLAN §4.3 step 7, §4.5): nodes with type/total_position, `Tree.Decisions` for unnumbered rows with signals, calc definitions with source, tree warnings
+- [x] `inspect` prints the hierarchy (PLAN §4.3 step 7, §4.5): nodes with type/total_position, `Tree.Decisions` for unnumbered rows with signals, calc definitions with source, tree warnings
 
 ## M3 Flatten
 - [ ] `internal/model.Record` with all columns of PLAN §2.2 incl. `grouping_lvl1..4`, `grouping_id`, `record_type` (`value`/`calc_component`/`thereof`), `comp_*`; `value` DECIMAL(38,4): parse the cached value *text* exactly (no float64 detour), round half away from zero to 4 decimals (PLAN §2.2)

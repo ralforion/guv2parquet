@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/ralforion/guv2parquet/internal/excel"
+	"github.com/ralforion/guv2parquet/internal/hierarchy"
 	"github.com/ralforion/guv2parquet/internal/layout"
 )
 
@@ -43,8 +44,20 @@ func runInspect(cmd *cobra.Command, o *inspectOptions) error {
 	if err := printInspect(&buf, o.in, wb.SheetNames(), sh, l, o.rows); err != nil {
 		return err
 	}
-	_, err = io.WriteString(cmd.OutOrStdout(), trimTrailingSpace(buf.String()))
-	return err
+	tree, treeErr := hierarchy.Build(sh, l, hierarchy.DefaultOptions())
+	if treeErr == nil {
+		if err := printHierarchy(&buf, tree, o.rows); err != nil {
+			return err
+		}
+	}
+	// the layout is printed even when the hierarchy fails: it helps fix the sheet
+	if _, err := io.WriteString(cmd.OutOrStdout(), trimTrailingSpace(buf.String())); err != nil {
+		return err
+	}
+	if treeErr != nil {
+		return fmt.Errorf("hierarchy: %w", treeErr)
+	}
+	return nil
 }
 
 // trimTrailingSpace removes the padding tabwriter leaves after empty last cells.
