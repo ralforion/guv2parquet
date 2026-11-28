@@ -75,6 +75,7 @@ type Node struct {
 
 	Formulas     []CellFormula // analysed formulas of the entity columns (Build only)
 	FormulaClass FormulaClass  // consensus of Formulas
+	Calc         *CalcDef      // definition of a calc total; nil if not derivable
 
 	ownKind SegKind // context-free kind of the last segment (may be SegAmbiguous)
 }
@@ -126,8 +127,9 @@ type Row struct {
 	Text string // text cell (split mode); "" in combined mode
 }
 
-// Build reads the labelled data rows of sh as described by l, builds the tree
-// and classifies the rows by their entity-column formulas.
+// Build reads the labelled data rows of sh as described by l, builds the tree,
+// classifies the rows by their entity-column formulas and derives the
+// calc-total definitions.
 func Build(sh *excel.Sheet, l *layout.Layout, opts Options) (*Tree, error) {
 	var rows []Row
 	for r := l.FirstDataRow; r >= 1 && r <= l.LastDataRow; r++ {
@@ -146,6 +148,7 @@ func Build(sh *excel.Sheet, l *layout.Layout, opts Options) (*Tree, error) {
 		return nil, err
 	}
 	t.analyzeFormulas(sh, l)
+	t.deriveCalcDefinitions()
 	return t, nil
 }
 

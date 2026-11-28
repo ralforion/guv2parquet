@@ -66,7 +66,7 @@ Rules:
 | `calc_source`     | STRING, nullable               | `config` / `formula` / `value_search` |
 | `comp_seq`        | INT32, nullable                | `calc_component` rows: order of the component |
 | `comp_type`       | STRING, nullable               | `calc_component` rows: `section` / `calc_total` |
-| `comp_code`       | STRING, nullable               | `calc_component` rows: section code (`4`) or calc-total name (`Rohergebnis`) |
+| `comp_code`       | STRING, nullable               | `calc_component` rows: section code (`4`) or the calc total's `lvl1` label (`Rohergebnis`, `3. Gesamtleistung`) — matches the §8 recompute join |
 | `comp_sign`       | INT32, nullable                | `calc_component` rows: `+1` / `-1` |
 | `entity_code`    | STRING                         | from header row; code in parentheses extracted, e.g. `BU 1 Industrie (PC 1000)` → `PC 1000` |
 | `entity_name`    | STRING, nullable               | header text without the code, or 2nd header row |

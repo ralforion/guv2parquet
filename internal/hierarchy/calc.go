@@ -1,0 +1,168 @@
+package hierarchy
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+)
+
+// CompType is the kind of a calc-total component (PLAN §2.2 comp_type).
+type CompType string
+
+const (
+	CompSection   CompType = "section"    // a numbered level-1 position (leaf or aggregate)
+	CompCalcTotal CompType = "calc_total" // another calculated total
+)
+
+// CalcSource says where a calc-total definition came from (calc_source).
+type CalcSource string
+
+const (
+	SourceConfig      CalcSource = "config"
+	SourceFormula     CalcSource = "formula"
+	SourceValueSearch CalcSource = "value_search"
+)
+
+// Component is one signed part of a calc-total definition.
+type Component struct {
+	Seq  int      // 1-based order
+	Type CompType // section / calc_total
+	// Code is the section code ("4") or, for a calc total, its lvl1 label
+	// ("Rohergebnis", "3. Gesamtleistung"), so the Dremio recompute query of
+	// PLAN §8 can join on lvl1_code / lvl1.
+	Code string
+	Sign int // +1 / -1
+	Node *Node
+}
+
+// CalcDef is the definition of a calc total.
+type CalcDef struct {
+	Components []Component
+	Source     CalcSource
+}
+
+// Formula renders the definition readably: "[EBITDA] - [6]", "-[4] + [5]".
+func (d *CalcDef) Formula() string {
+	var b strings.Builder
+	for i, c := range d.Components {
+		switch {
+		case i == 0 && c.Sign < 0:
+			b.WriteString("-")
+		case i > 0 && c.Sign < 0:
+			b.WriteString(" - ")
+		case i > 0:
+			b.WriteString(" + ")
+		}
+		b.WriteString("[" + c.Code + "]")
+	}
+	return b.String()
+}
+
+// ComponentCount is the number of calc_component rows of the tree.
+func (t *Tree) ComponentCount() int {
+	n := 0
+	for _, x := range t.Nodes {
+		if x.Calc != nil {
+			n += len(x.Calc.Components)
+		}
+	}
+	return n
+}
+
+// deriveCalcDefinitions builds the definition of every calc total from its
+// entity-column formulas (PLAN §4.5 step 2). Every calc_total-class column
+// yields a candidate; the most frequent candidate wins (ties: column order;
+// component order does not matter, the first column's order is kept),
+// differing columns give a warning. Calc totals without a usable formula get
+// no definition and a warning.
+func (t *Tree) deriveCalcDefinitions() {
+	for _, n := range t.Nodes {
+		if n.Type != CalcTotal {
+			continue
+		}
+		var (
+			candidates []*CalcDef
+			keys       []string
+			count      = map[string]int{}
+			byCol      []string
+		)
+		for _, f := range n.Formulas {
+			if f.Class != ClassCalcTotal {
+				continue
+			}
+			def, err := definitionFrom(f)
+			if err != nil {
+				t.warnNode(n, "formula %s (%s) gives no calc-total definition: %v", f.Ref, f.Text, err)
+				continue
+			}
+			key := def.key()
+			if count[key] == 0 {
+				candidates, keys = append(candidates, def), append(keys, key)
+			}
+			count[key]++
+			byCol = append(byCol, f.Ref+": "+def.Formula())
+		}
+		if len(candidates) == 0 {
+			t.warnNode(n, "calc total %q: no definition derivable from formulas", n.Label)
+			continue
+		}
+		best := 0
+		for i, k := range keys {
+			if count[k] > count[keys[best]] {
+				best = i
+			}
+		}
+		if len(keys) > 1 {
+			t.warnNode(n, "calc total %q is defined differently per entity column (%s); using %s",
+				n.Label, strings.Join(byCol, "; "), candidates[best].Formula())
+		}
+		n.Calc = candidates[best]
+	}
+}
+
+// key identifies a definition independent of component order, so "D3-D2"
+// and "-D2+D3" count as the same definition.
+func (d *CalcDef) key() string {
+	parts := make([]string, len(d.Components))
+	for i, c := range d.Components {
+		parts[i] = fmt.Sprintf("%d:%+d", c.Node.Row, c.Sign)
+	}
+	slices.Sort(parts)
+	return strings.Join(parts, " ")
+}
+
+// definitionFrom turns one calc_total-class formula into components: terms
+// on the same row are merged (C5+C5-C5 → +C5), cancelling terms dropped.
+func definitionFrom(f CellFormula) (*CalcDef, error) {
+	signs := map[*Node]int{}
+	var order []*Node
+	for i, term := range f.Terms {
+		ref := f.Nodes[i]
+		if ref == nil {
+			continue // empty row inside a SUM range
+		}
+		if _, seen := signs[ref]; !seen {
+			order = append(order, ref)
+		}
+		signs[ref] += term.Sign
+	}
+	def := &CalcDef{Source: SourceFormula}
+	for _, ref := range order {
+		sign := signs[ref]
+		switch {
+		case sign == 0:
+			continue
+		case sign > 1 || sign < -1:
+			return nil, fmt.Errorf("row %d (%s) counted %d times", ref.Row, ref.Label, sign)
+		}
+		c := Component{Seq: len(def.Components) + 1, Type: CompSection, Code: ref.Code, Sign: sign, Node: ref}
+		if ref.Type == CalcTotal {
+			c.Type, c.Code = CompCalcTotal, ref.Label
+		}
+		def.Components = append(def.Components, c)
+	}
+	if len(def.Components) == 0 {
+		return nil, fmt.Errorf("all references cancel out")
+	}
+	return def, nil
+}
