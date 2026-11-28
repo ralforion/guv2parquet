@@ -305,6 +305,7 @@ Consequences for the model:
    - **running total**: value ≈ previous calc total ± each level-1 section since then,
    - from scratch: value ≈ ± combination of the level-1 sections so far (small search: ≤ ~10 sections, signs ±1 → bounded).
    A candidate must fit **all** companies with non-zero data. A single company can be ambiguous (e.g. section 2 is 0, so "1+2+3" and "1+3" are equal) — more columns resolve it. Still ambiguous or several fits → warning, config entry needed.
+   Implemented as: entity columns only, tolerance 0.5; the footer case is part of footer recognition (§4.3 signal 8); a unique running-total fit wins, else a unique from-scratch fit (each section −1/0/+1, ≤ 10 sections); several fits → warning listing them, no definition; an aggregate without caption values counts as Σ children; `calc_source = value_search`.
 4. Text knowledge (`Rohergebnis`, `EBIT`, … in the `calc_totals` list) only says *that* it's a calc total, not *how* it is calculated.
 
 `inspect` prints every detected definition with its source, so it can be copied into `calc_total_definitions` and frozen for the report.

@@ -18,7 +18,7 @@ Ordered task list for the Ralph loop. One item per iteration. `[ ]` open, `[x]` 
 - [x] Formula analysis (entity columns only, never `Gesamt`): parse `+`/`-`/`SUM()` references → classify row as aggregate (refs own children), calc_total (refs other level-1 rows), leaf (constant); numbered calc totals 3,7,9,11,13,15 are level-1 leaves until then (update `TestBuildReferenceWorkbook`)
 - [x] Calc-total definitions → components with signs (PLAN §4.5); golden: 14 components for the test file — build from `Node.Formulas[].Terms/Nodes` (consensus across entity columns), `calc_formula` text like `[EBITDA] - [6]`
 - [x] Footer-total recognition (PLAN §4.3) with synthetic fixture generated in Go
-- [ ] Value-search fallback for calc totals without formulas (PLAN §4.5 step 3) with synthetic fixture — runs where `Node.Calc == nil` (today: warning "no definition derivable"), sets `SourceValueSearch`
+- [x] Value-search fallback for calc totals without formulas (PLAN §4.5 step 3) with synthetic fixture — runs where `Node.Calc == nil` (today: warning "no definition derivable"), sets `SourceValueSearch`
 - [ ] `inspect` prints the hierarchy (PLAN §4.3 step 7, §4.5): nodes with type/total_position, `Tree.Decisions` for unnumbered rows with signals, calc definitions with source, tree warnings
 
 ## M3 Flatten

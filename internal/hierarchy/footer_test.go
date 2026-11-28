@@ -228,7 +228,7 @@ func TestFooterConflicts(t *testing.T) {
 			opts:      ignore,
 			totals:    "1:header@0",
 			decisions: []string{`A5 "Zwischenergebnis" → calc_total [policy]`},
-			warnings:  []string{`not in the calc-total list`, `no definition derivable`},
+			warnings:  []string{`not in the calc-total list`}, // value search: = [1]
 		},
 		{
 			name:      "position header disables footers",
@@ -236,7 +236,7 @@ func TestFooterConflicts(t *testing.T) {
 			opts:      header,
 			totals:    "1:header@0",
 			decisions: []string{`A5 "Summe 1" → calc_total [policy]`},
-			warnings:  []string{`not in the calc-total list`, `no definition derivable`},
+			warnings:  []string{`not in the calc-total list`}, // value search: = [1]
 		},
 		{
 			name:      "Gesamtleistung is no footer keyword",

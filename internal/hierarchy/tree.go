@@ -41,21 +41,23 @@ const (
 // Options control tree building. The zero value is not useful; start from
 // DefaultOptions.
 type Options struct {
-	CalcTotals []string // names of unnumbered calculated totals
-	GrandTotal string   // name of the unnumbered grand total row ("" = none)
-	Unnumbered UnnumberedPolicy
-	Thereof    *regexp.Regexp // unnumbered rows whose text matches become thereof nodes; nil = off
-	Footer     FooterOptions  // totals at the end of a section (PLAN §4.3)
+	CalcTotals  []string // names of unnumbered calculated totals
+	GrandTotal  string   // name of the unnumbered grand total row ("" = none)
+	Unnumbered  UnnumberedPolicy
+	Thereof     *regexp.Regexp     // unnumbered rows whose text matches become thereof nodes; nil = off
+	Footer      FooterOptions      // totals at the end of a section (PLAN §4.3)
+	ValueSearch ValueSearchOptions // calc-total definitions from values (PLAN §4.5 step 3)
 }
 
 // DefaultOptions returns the defaults of PLAN §4.1.
 func DefaultOptions() Options {
 	return Options{
-		CalcTotals: []string{"Rohergebnis", "EBITDA", "EBIT", "EBT", "Jahresüberschuss"},
-		GrandTotal: "Jahresergebnis",
-		Unnumbered: AttachCalcTotal,
-		Thereof:    regexp.MustCompile(DefaultThereofPattern),
-		Footer:     DefaultFooterOptions(),
+		CalcTotals:  []string{"Rohergebnis", "EBITDA", "EBIT", "EBT", "Jahresüberschuss"},
+		GrandTotal:  "Jahresergebnis",
+		Unnumbered:  AttachCalcTotal,
+		Thereof:     regexp.MustCompile(DefaultThereofPattern),
+		Footer:      DefaultFooterOptions(),
+		ValueSearch: DefaultValueSearchOptions(),
 	}
 }
 
@@ -146,7 +148,7 @@ type ValueCell struct {
 
 // Build reads the labelled data rows of sh as described by l, builds the tree,
 // classifies the rows by their entity-column formulas and derives the
-// calc-total definitions.
+// calc-total definitions (from formulas, else by value search).
 func Build(sh *excel.Sheet, l *layout.Layout, opts Options) (*Tree, error) {
 	var rows []Row
 	for r := l.FirstDataRow; r >= 1 && r <= l.LastDataRow; r++ {
@@ -171,6 +173,7 @@ func Build(sh *excel.Sheet, l *layout.Layout, opts Options) (*Tree, error) {
 	}
 	t.analyzeFormulas(sh, l)
 	t.deriveCalcDefinitions()
+	t.searchCalcDefinitions(sh, l, opts.ValueSearch)
 	return t, nil
 }
 

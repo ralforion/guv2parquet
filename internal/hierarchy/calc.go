@@ -73,8 +73,8 @@ func (t *Tree) ComponentCount() int {
 // entity-column formulas (PLAN §4.5 step 2). Every calc_total-class column
 // yields a candidate; the most frequent candidate wins (ties: column order;
 // component order does not matter, the first column's order is kept),
-// differing columns give a warning. Calc totals without a usable formula get
-// no definition and a warning.
+// differing columns give a warning. Calc totals without a usable formula are
+// left to the value search.
 func (t *Tree) deriveCalcDefinitions() {
 	for _, n := range t.Nodes {
 		if n.Type != CalcTotal {
@@ -103,8 +103,7 @@ func (t *Tree) deriveCalcDefinitions() {
 			byCol = append(byCol, f.Ref+": "+def.Formula())
 		}
 		if len(candidates) == 0 {
-			t.warnNode(n, "calc total %q: no definition derivable from formulas", n.Label)
-			continue
+			continue // value search (searchCalcDefinitions) may still find one
 		}
 		best := 0
 		for i, k := range keys {
