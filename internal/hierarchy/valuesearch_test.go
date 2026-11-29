@@ -2,6 +2,8 @@ package hierarchy
 
 import (
 	"fmt"
+	"runtime"
+	"slices"
 	"testing"
 )
 
@@ -114,14 +116,81 @@ func TestValueSearch(t *testing.T) {
 	}
 }
 
-func TestSignCombos(t *testing.T) {
-	if got := fmt.Sprint(signCombos(2, []int{1, -1})); got != "[[1 1] [1 -1] [-1 1] [-1 -1]]" {
+func TestEachCombo(t *testing.T) {
+	collect := func(n int, signs []int) [][]int {
+		var out [][]int
+		eachCombo(n, signs, func(c []int) { out = append(out, slices.Clone(c)) })
+		return out
+	}
+	if got := fmt.Sprint(collect(2, []int{1, -1})); got != "[[1 1] [1 -1] [-1 1] [-1 -1]]" {
 		t.Errorf("combos = %s", got)
 	}
-	if n := len(signCombos(10, []int{1, -1, 0})); n != 59049 {
-		t.Errorf("3^10 combos = %d", n)
+	if got := fmt.Sprint(collect(2, []int{1, -1, 0})); got != "[[1 1] [1 -1] [1 0] [-1 1] [-1 -1] [-1 0] [0 1] [0 -1] [0 0]]" {
+		t.Errorf("combos = %s", got)
 	}
-	if got := signCombos(0, []int{1, -1}); len(got) != 1 || len(got[0]) != 0 {
+	count := 0
+	eachCombo(10, []int{1, -1, 0}, func([]int) { count++ })
+	if count != 59049 {
+		t.Errorf("3^10 combos = %d", count)
+	}
+	if got := collect(0, []int{1, -1}); len(got) != 1 || len(got[0]) != 0 {
 		t.Errorf("zero positions = %v, want one empty combo", got)
+	}
+}
+
+// TestValueSearchBudget: the running-total search tries 2^n sign
+// combinations of the n sections since the previous calc total; it shares
+// the from-scratch budget of 3^MaxSections and generates candidates one by
+// one, so a long report neither exhausts memory nor stalls.
+func TestValueSearchBudget(t *testing.T) {
+	grid := func(sections int) [][]any {
+		g := [][]any{{"Nr", "Text", "Company A"}, {"1", "Revenue", 1}, {nil, "EBITDA", 1}}
+		sum := 1
+		for i := range sections {
+			v := 1 << (i + 1) // powers of two: exactly one combination fits
+			sum += v
+			g = append(g, []any{fmt.Sprint(i + 2), "Section", v})
+		}
+		return append(g, []any{nil, "EBIT", sum})
+	}
+	tests := []struct {
+		name     string
+		sections int
+		wantDef  string
+		wantWarn string
+	}{
+		{name: "within budget: 15 sections (2^15 ≤ 3^10)", sections: 15,
+			wantDef: "EBIT = [EBITDA] + [2] + [3] + [4] + [5] + [6] + [7] + [8] + [9] + [10] + [11] + [12] + [13] + [14] + [15] + [16] (value_search)"},
+		{name: "over budget: 16 sections", sections: 16, wantDef: "EBIT = ?",
+			wantWarn: `calc total "EBIT": no definition derivable from formulas or values (running total over 16 sections exceeds the search limit; 17 level-1 sections exceed the search limit of 10); add it to calc_total_definitions`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			sh, l := loadGrid(t, grid(tt.sections))
+			runtime.GC()
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			tree, err := Build(sh, l, DefaultOptions())
+			runtime.ReadMemStats(&after)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if d := defs(tree); d[len(d)-1] != tt.wantDef {
+				t.Errorf("definitions = %v, want last %q", d, tt.wantDef)
+			}
+			if tt.wantWarn != "" {
+				found := false
+				for _, w := range tree.Warnings {
+					found = found || w.Message == tt.wantWarn
+				}
+				if !found {
+					t.Errorf("warnings %v lack %q", tree.Warnings, tt.wantWarn)
+				}
+			}
+			// materialising 2^16 combinations took ~65 MB; lazily it is ~nothing
+			if alloc := after.TotalAlloc - before.TotalAlloc; alloc > 8<<20 {
+				t.Errorf("Build allocated %d MB", alloc>>20)
+			}
+		})
 	}
 }

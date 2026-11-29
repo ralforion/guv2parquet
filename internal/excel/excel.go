@@ -120,7 +120,7 @@ type Sheet struct {
 	MaxCol int // last used column (1-based)
 	Merged []MergedRange
 
-	cells      [][]Cell // [row-1][col-1]
+	cells      [][]Cell // [row-1][col-1]; each row only up to its last stored cell
 	hiddenRows map[int]bool
 	hiddenCols map[int]bool
 }
@@ -230,18 +230,14 @@ func (r *sheetReader) read() (*Sheet, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read rows: %w", err)
 	}
+	// The extent comes from the cells that hold something: GetRows returns
+	// every cell with a value or a formula (also one without cached value),
+	// trailing empty cells trimmed. The <dimension> element is not used: it
+	// may claim far more than is stored (A1:Z1000 for four cells), and a dense
+	// grid of it would cost memory before any row limit applies.
 	s.MaxRow = len(rows)
 	for _, row := range rows {
 		s.MaxCol = max(s.MaxCol, len(row))
-	}
-	// The <dimension> element is written by Excel and may cover formula cells
-	// without cached values that GetRows trims. A single-cell dimension ("A1",
-	// also what excelize writes for any sheet) adds nothing beyond GetRows.
-	if dim, err := r.f.GetSheetDimension(r.name); err == nil && strings.Contains(dim, ":") {
-		parts := strings.Split(dim, ":")
-		if c, rr, err := excelize.CellNameToCoordinates(parts[1]); err == nil {
-			s.MaxRow, s.MaxCol = max(s.MaxRow, rr), max(s.MaxCol, c)
-		}
 	}
 
 	merged, err := r.f.GetMergeCells(r.name, true)
@@ -265,17 +261,31 @@ func (r *sheetReader) read() (*Sheet, error) {
 		return nil, fmt.Errorf("read comments: %w", err)
 	}
 	commentAt := map[string]string{}
+	width := make([]int, len(rows)) // stored cells per row: values, formulas, comments
+	for ri, row := range rows {
+		width[ri] = len(row)
+	}
 	for _, c := range comments {
 		commentAt[c.Cell] = commentText(c)
 		if col, row, err := excelize.CellNameToCoordinates(c.Cell); err == nil {
 			s.MaxRow, s.MaxCol = max(s.MaxRow, row), max(s.MaxCol, col)
+			for len(width) < row {
+				width = append(width, 0)
+			}
+			width[row-1] = max(width[row-1], col)
 		}
 	}
 
-	s.cells = make([][]Cell, s.MaxRow)
-	for ri := range s.MaxRow {
-		s.cells[ri] = make([]Cell, s.MaxCol)
-		for ci := range s.MaxCol {
+	// Rows are stored up to their last stored cell (sparse rows stay short or
+	// nil); Cell returns an empty cell for everything else, merged ranges
+	// resolve to their top-left cell.
+	s.cells = make([][]Cell, len(width))
+	for ri, w := range width {
+		if w == 0 {
+			continue
+		}
+		s.cells[ri] = make([]Cell, w)
+		for ci := range w {
 			var raw string
 			if ri < len(rows) && ci < len(rows[ri]) {
 				raw = rows[ri][ci]

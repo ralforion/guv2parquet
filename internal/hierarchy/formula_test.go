@@ -84,6 +84,12 @@ type fx struct {
 // loadGrid writes rows (nil = empty) to a workbook and returns sheet + layout.
 func loadGrid(t *testing.T, grid [][]any) (*excel.Sheet, *layout.Layout) {
 	t.Helper()
+	return loadGridWith(t, grid, layout.Overrides{})
+}
+
+// loadGridWith is loadGrid with layout overrides (e.g. Codes for a code_regex).
+func loadGridWith(t *testing.T, grid [][]any, ov layout.Overrides) (*excel.Sheet, *layout.Layout) {
+	t.Helper()
 	f := excelize.NewFile()
 	defer f.Close()
 	for r, row := range grid {
@@ -112,7 +118,7 @@ func loadGrid(t *testing.T, grid [][]any) (*excel.Sheet, *layout.Layout) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	l, err := layout.Detect(sh)
+	l, err := layout.DetectWith(sh, ov)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,6 +193,22 @@ func TestAnalyzeFormulas(t *testing.T) {
 			warnings: []string{
 				"A2: formula C2 (C2+C3) is not a plain sum of position rows: references its own row",
 				"A5: formula C5 (C4) is not a plain sum of position rows: references thereof row 4",
+			},
+		},
+		{
+			// only verified-empty cells of a SUM range may be skipped: an
+			// unlabelled amount would silently be missing from the definition
+			name: "SUM range over an unlabelled row holding an amount",
+			grid: [][]any{head,
+				{"1.", "Umsatz", 10, 1, nil, nil},
+				{nil, nil, 20, 2, nil, nil},
+				{"2.", "Kosten", 5, 1, nil, nil},
+				{nil, nil, nil, nil, nil, nil},
+				{"3.", "EBITDA", fx{35, "SUM(C2:C5)"}, fx{4, "SUM(D2:D5)"}, nil, nil},
+			},
+			want: "1|leaf| 2|leaf| 3|leaf|other",
+			warnings: []string{
+				"A6: formula C6 (SUM(C2:C5)) is not a plain sum of position rows: its range includes C3 = 20 in row 3, which is no position row",
 			},
 		},
 	}

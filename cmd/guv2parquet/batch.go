@@ -47,11 +47,6 @@ func isDir(p string) bool {
 	return err == nil && fi.IsDir()
 }
 
-// outName is <dir>/<input name without extension><ext>.
-func outName(dir, in, ext string) string {
-	return filepath.Join(dir, strings.TrimSuffix(filepath.Base(in), filepath.Ext(in))+ext)
-}
-
 // errBatch is returned when some files of a batch failed.
 var errBatch = errors.New("batch incomplete")
 
@@ -78,13 +73,28 @@ func runConvertBatch(cmd *cobra.Command, o *convertOptions, cfg *config.Config, 
 	if o.report != "" && strings.EqualFold(filepath.Ext(o.report), ".csv") && !isDir(o.report) {
 		return fmt.Errorf("convert: --report must be a directory when --in matches several files (one report per input)")
 	}
-	seen := map[string]string{}
-	for _, in := range files {
-		name := outName("", in, "")
-		if prev, dup := seen[name]; dup && !o.merge {
-			return fmt.Errorf("convert: %s and %s would both be written as %s.parquet", prev, in, name)
+	// every input by its path below the inputs' common folder: source_file
+	// and the per-input file names, so oct/GuV.xlsx and nov/GuV.xlsx stay apart
+	names := batchNames(files)
+	reads := []namedPath{{"--config", o.config}}
+	var writes []namedPath
+	if o.merge {
+		writes = append(writes, namedPath{"--out", o.out}, namedPath{"--csv", o.csv})
+	}
+	for i, in := range files {
+		reads = append(reads, namedPath{"--in", in})
+		if !o.merge {
+			writes = append(writes, namedPath{"--out", outName(o.out, names[i], ".parquet")})
+			if o.csv != "" {
+				writes = append(writes, namedPath{"--csv", outName(o.csv, names[i], ".csv")})
+			}
 		}
-		seen[name] = in
+		if o.report != "" {
+			writes = append(writes, namedPath{"--report", outName(o.report, names[i], ".report.csv")})
+		}
+	}
+	if err := checkPaths(reads, writes); err != nil {
+		return fmt.Errorf("convert: %w", err)
 	}
 
 	base := slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), nil))
@@ -94,14 +104,14 @@ func runConvertBatch(cmd *cobra.Command, o *convertOptions, cfg *config.Config, 
 		written, nRecs int
 		errs, warns    int
 	)
-	for _, in := range files {
-		file := filepath.Base(in)
+	for i, in := range files {
+		file := names[i]
 		log := base.With("file", file)
 		report := ""
 		if o.report != "" {
-			report = outName(o.report, in, ".report.csv")
+			report = outName(o.report, file, ".report.csv")
 		}
-		a, err := analyze(log, in, o.sheet, report, cfg, meta)
+		a, err := analyze(log, in, file, o.sheet, report, cfg, meta)
 		if err != nil {
 			if o.merge {
 				return fmt.Errorf("convert --merge: %s: %w; nothing written", file, err)
@@ -123,9 +133,9 @@ func runConvertBatch(cmd *cobra.Command, o *convertOptions, cfg *config.Config, 
 			merged = append(merged, a.result.Records...)
 			continue
 		}
-		out, csv := outName(o.out, in, ".parquet"), ""
+		out, csv := outName(o.out, file, ".parquet"), ""
 		if o.csv != "" {
-			csv = outName(o.csv, in, ".csv")
+			csv = outName(o.csv, file, ".csv")
 		}
 		if err := writeOutputs(out, csv, a.result.Records); err != nil {
 			log.Error(err.Error())

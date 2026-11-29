@@ -56,6 +56,18 @@ Ordered task list for the Ralph loop. One item per iteration. `[ ]` open, `[x]` 
 - [x] Real-file smoke test (PLAN §11): `go test` converts and validates every workbook in the gitignored `testdata/private/` when present (skipped otherwise); never commits or prints customer data
 - [x] Config JSON Schema (PLAN §4.1, M7): generated from the config structs without a new library, `configs/guv2parquet.schema.json` for editors, every config checked against it before use (all problems with line, typo suggestions); `config check`, `config schema`
 
+## Code review 2026-11-29 (at 5d03ee6, v0.2.0)
+- [x] #1 Amounts stored as text count as values in layout detection (`model.LooksNumeric`, shared with the value parser) — a text column or a text final total was dropped with 0 warnings
+- [x] #2 `inspect --config … --write-config` keeps the config's options (signs, unit_factor, locale, …) and writes definitions in sheet terms (`Component.SheetSign`)
+- [x] #3 Batch inputs are named by their path below the common folder (`oct/GuV.xlsx`) in `source_file`, outputs and reports — `--merge` of same-named files was indistinguishable
+- [x] #4 SQL (check script, README, PLAN §8) keeps keys and joins inside a report (`source_file, source_sheet, period, scenario`; `report_key` in the views)
+- [x] #5 Value search: running-total branch shares the 3^MaxSections budget, candidates generated lazily (`eachCombo`) — 2^n were materialised
+- [x] #6 Computed sums beyond DECIMAL(38,4) are an overflow error (NULL), never wrapped or a panic (`Decimal.InRange`, `Bytes16` ok)
+- [x] #7 Config definitions and sign overrides match custom (`code_regex`) codes directly (`codeMatches`)
+- [x] #8 Outputs never overwrite each other, the workbook or the config (`checkPaths`, before anything is read or written)
+- [x] #9 A SUM range over an unlabelled, non-empty cell is no plain sum (no silently incomplete formula definition)
+- [x] #10 Sheet storage follows the stored cells, not `<dimension>` (sparse rows)
+
 ## Open questions
 Decided 2026-11-29: JSON Schema for the config — yes, without a new library (generated from the structs, checked before every use; PLAN §4.1).
 Decided 2026-11-29: release via goreleaser + tag `v0.1.0` — yes (`.goreleaser.yaml`, `.github/workflows/release.yml`, `--version`).

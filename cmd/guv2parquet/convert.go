@@ -36,8 +36,9 @@ type analysis struct {
 
 // analyze runs the whole pipeline except writing, logs every finding on
 // stderr and writes the report CSV if requested. The config supplies the
-// layout, hierarchy, value, manual-detection, validation and meta options.
-func analyze(log *slog.Logger, in, sheet, report string, cfg *config.Config, meta flatten.Meta) (*analysis, error) {
+// layout, hierarchy, value, manual-detection, validation and meta options;
+// source is the records' source_file (the file name, or the batch name).
+func analyze(log *slog.Logger, in, source, sheet, report string, cfg *config.Config, meta flatten.Meta) (*analysis, error) {
 	p, err := loadAndParse(in, sheet, cfg)
 	if err != nil {
 		return nil, err
@@ -46,7 +47,7 @@ func analyze(log *slog.Logger, in, sheet, report string, cfg *config.Config, met
 	if err != nil {
 		return nil, err
 	}
-	meta.SourceFile, meta.SourceSheet = filepath.Base(in), p.sheet.Name
+	meta.SourceFile, meta.SourceSheet = source, p.sheet.Name
 	meta.Values, meta.Manual = cfg.ValueOptions(), cfg.ManualOptions()
 	meta.UnitFactor, meta.Currency = cfg.Meta.UnitFactor, cfg.Meta.Currency
 	res := flatten.Flatten(p.sheet, p.layout, p.tree, meta)
@@ -118,10 +119,14 @@ func runConvert(cmd *cobra.Command, o *convertOptions) error {
 	}
 	out := o.out
 	if isDir(out) { // an existing directory: <dir>/<input name>.parquet
-		out = outName(out, o.in, ".parquet")
+		out = outName(out, filepath.Base(o.in), ".parquet")
+	}
+	if err := checkPaths([]namedPath{{"--in", o.in}, {"--config", o.config}},
+		[]namedPath{{"--out", out}, {"--csv", o.csv}, {"--report", o.report}}); err != nil {
+		return fmt.Errorf("convert: %w", err)
 	}
 	log := slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), nil))
-	a, err := analyze(log, o.in, o.sheet, o.report, cfg, meta)
+	a, err := analyze(log, o.in, filepath.Base(o.in), o.sheet, o.report, cfg, meta)
 	if err != nil {
 		return err
 	}
@@ -187,34 +192,47 @@ func runValidate(cmd *cobra.Command, o *validateOptions) error {
 	if batch && o.report != "" && strings.EqualFold(filepath.Ext(o.report), ".csv") {
 		return fmt.Errorf("validate: --report must be a directory when --in matches several files")
 	}
-	var failed []string
-	for _, in := range files {
-		log := slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), nil))
-		report := o.report
-		if batch {
-			log = log.With("file", filepath.Base(in))
-			if report != "" {
-				report = outName(o.report, in, ".report.csv")
-			}
+	names := []string{filepath.Base(o.in)}
+	if batch {
+		names = batchNames(files)
+	}
+	reports := make([]string, len(files))
+	reads, writes := []namedPath{{"--config", o.config}}, []namedPath{}
+	for i, in := range files {
+		reports[i] = o.report
+		if batch && o.report != "" {
+			reports[i] = outName(o.report, names[i], ".report.csv")
 		}
-		a, err := analyze(log, in, o.sheet, report, cfg, flatten.Meta{Period: cfg.Period(), Scenario: scenario, LoadTS: now()})
+		reads, writes = append(reads, namedPath{"--in", in}), append(writes, namedPath{"--report", reports[i]})
+	}
+	if err := checkPaths(reads, writes); err != nil {
+		return fmt.Errorf("validate: %w", err)
+	}
+	var failed []string
+	for i, in := range files {
+		log := slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), nil))
+		report := reports[i]
+		if batch {
+			log = log.With("file", names[i])
+		}
+		a, err := analyze(log, in, names[i], o.sheet, report, cfg, flatten.Meta{Period: cfg.Period(), Scenario: scenario, LoadTS: now()})
 		if err != nil {
 			if !batch {
 				return err
 			}
 			log.Error(err.Error())
-			failed = append(failed, filepath.Base(in))
+			failed = append(failed, names[i])
 			continue
 		}
 		fmt.Fprintf(cmd.OutOrStdout(), "validated %s, sheet %s: %d positions × %d value columns\n",
-			filepath.Base(in), a.sheet.Name, len(a.tree.Nodes), len(a.layout.ValueCols))
+			names[i], a.sheet.Name, len(a.tree.Nodes), len(a.layout.ValueCols))
 		printManualSummary(cmd, a.result.Manual)
 		printValidationSummary(cmd, a.report, report)
 		if o.strict && a.report.Errors() > 0 {
 			if !batch {
 				return fmt.Errorf("validate: %w", strictError(a.report))
 			}
-			failed = append(failed, filepath.Base(in))
+			failed = append(failed, names[i])
 		}
 	}
 	if len(failed) > 0 {

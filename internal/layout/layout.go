@@ -9,6 +9,7 @@ import (
 	"github.com/xuri/excelize/v2"
 
 	"github.com/ralforion/guv2parquet/internal/excel"
+	"github.com/ralforion/guv2parquet/internal/model"
 )
 
 // ColumnType classifies a value column (PLAN §2.2 column_type).
@@ -315,8 +316,8 @@ func (l *Layout) detectHeader(s *excel.Sheet) error {
 	return nil
 }
 
-// rowHasValues reports whether the row holds a number, formula or error value
-// right of the label columns.
+// rowHasValues reports whether the row holds a value cell (isValueCell) right
+// of the label columns.
 func (l *Layout) rowHasValues(s *excel.Sheet, row int) bool {
 	for col := l.labelCols() + 1; col <= s.MaxCol; col++ {
 		if isValueCell(s.Cell(row, col)) {
@@ -326,8 +327,18 @@ func (l *Layout) rowHasValues(s *excel.Sheet, row int) bool {
 	return false
 }
 
+// isValueCell: a number, a formula, an Excel error, or an amount stored as
+// text in a format the value parser reads ("100", "1.234,56", "(500)",
+// "1.234-") — so text amounts are detected exactly as they are converted.
 func isValueCell(c excel.Cell) bool {
-	return c.Kind == excel.KindNumber || c.Kind == excel.KindError || c.IsFormula()
+	return c.Kind == excel.KindNumber || c.Kind == excel.KindError || c.IsFormula() ||
+		(c.Kind == excel.KindString && model.LooksNumeric(c.Value))
+}
+
+// isTextCell is text that is no amount; dashes ("-", "–") are placeholders
+// for "no amount" and count as neither.
+func isTextCell(c excel.Cell) bool {
+	return c.Kind == excel.KindString && !model.LooksNumeric(c.Value) && !model.IsDash(c.Value) && strings.TrimSpace(c.Value) != ""
 }
 
 func (l *Layout) rowHasLabel(s *excel.Sheet, row int) bool {
@@ -381,7 +392,7 @@ func (l *Layout) labelMatches(s *excel.Sheet, row int, re *regexp.Regexp) bool {
 }
 
 // detectValueCols keeps every column right of the labels whose data rows hold
-// more value cells (numbers, formulas, errors) than text cells — or every
+// more value cells (numbers, formulas, errors, amounts as text) than text cells — or every
 // column of the configured range. Skipped headers are dropped; type rules
 // come before the built-in classification; a name row supplies entity names.
 func (l *Layout) detectValueCols(s *excel.Sheet, ov Overrides) error {
@@ -401,7 +412,7 @@ func (l *Layout) detectValueCols(s *excel.Sheet, ov Overrides) error {
 				switch {
 				case isValueCell(c):
 					values++
-				case c.Kind == excel.KindString:
+				case isTextCell(c):
 					texts++
 				}
 			}

@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -682,17 +683,33 @@ func (c *Config) Period() *time.Time {
 }
 
 // FromDetected builds a config that freezes what was detected (inspect
-// --write-config): sheet, rows, label and value columns, the header and type
-// of every value column as contract, and the calc-total definitions.
-// Non-value columns inside the value range are listed under columns.skip.
-func FromDetected(sh *excel.Sheet, l *layout.Layout, t *hierarchy.Tree) *Config {
-	c := &Config{Sheet: l.Sheet}
+// --write-config) on top of the config the detection ran with (base; nil =
+// none): sheet, rows, label and value columns, the header and type of every
+// value column as contract, and the calc-total definitions are written as
+// detected; every other key of base — signs, units, currency, locale, hidden
+// rows, code_regex, section totals, validation, … — is kept, so converting
+// with the written config gives the same output as with base. Non-value
+// columns inside the value range are added to columns.skip. Definitions are
+// written in sheet terms (as in the formulas), since hierarchy.signs applies
+// to them again when the config is used.
+func FromDetected(base *Config, sh *excel.Sheet, l *layout.Layout, t *hierarchy.Tree) *Config {
+	c := &Config{}
+	if base != nil {
+		c = base.clone()
+	}
+	if c.SheetIndex == nil { // a configured sheet_index stays the selector
+		c.Sheet = l.Sheet
+	}
 	c.Header.EntityCodeRow = l.HeaderRow
-	c.Data.FirstRow, c.Data.LastRow = l.FirstDataRow, Row(l.LastDataRow)
-	c.Data.Label = Label{Mode: string(l.LabelMode), CodeCol: excelizeName(l.CodeCol)}
+	c.Data.FirstRow = l.FirstDataRow
+	if c.Data.LastRow != 0 || (c.Data.LastRowMarker == "" && c.Data.EmptyRowsEnd == 0) {
+		c.Data.LastRow = Row(l.LastDataRow) // a configured end marker keeps last_row: auto
+	}
+	c.Data.Label.Mode, c.Data.Label.CodeCol, c.Data.Label.TextCol = string(l.LabelMode), excelizeName(l.CodeCol), ""
 	if l.TextCol != l.CodeCol {
 		c.Data.Label.TextCol = excelizeName(l.TextCol)
 	}
+	c.Columns.Expect = nil
 	if n := len(l.ValueCols); n > 0 {
 		c.Data.ValueCols = l.ValueCols[0].Letter + ":" + l.ValueCols[n-1].Letter
 	}
@@ -702,6 +719,9 @@ func FromDetected(sh *excel.Sheet, l *layout.Layout, t *hierarchy.Tree) *Config 
 	}
 	if n := len(l.ValueCols); n > 0 {
 		seen := map[string]bool{}
+		for _, h := range c.Columns.Skip {
+			seen[strings.Join(strings.Fields(h), " ")] = true
+		}
 		for col := l.ValueCols[0].Col; col <= l.ValueCols[n-1].Col; col++ {
 			if vc, ok := byCol[col]; ok {
 				c.Columns.Expect = append(c.Columns.Expect, Expect{Col: vc.Letter, Header: vc.Header, Type: string(vc.Type)})
@@ -715,24 +735,69 @@ func FromDetected(sh *excel.Sheet, l *layout.Layout, t *hierarchy.Tree) *Config 
 		}
 	}
 	defs := hierarchy.DefaultOptions()
-	c.Hierarchy.CalcTotals = defs.CalcTotals
-	c.Hierarchy.GrandTotal = &defs.GrandTotal
+	if c.Hierarchy.CalcTotals == nil {
+		c.Hierarchy.CalcTotals = defs.CalcTotals
+	}
+	if c.Hierarchy.GrandTotal == nil {
+		c.Hierarchy.GrandTotal = &defs.GrandTotal
+	}
+	c.Hierarchy.CalcTotalDefinitions = nil
 	for _, n := range t.Nodes {
 		if n.Type != hierarchy.CalcTotal || n.Calc == nil {
 			continue
 		}
 		d := Definition{Name: n.Label}
 		for _, comp := range n.Calc.Components {
-			sign := "+"
-			if comp.Sign < 0 {
-				sign = "-"
+			sign := comp.SheetSign
+			if sign == 0 { // tree without applySigns (tests)
+				sign = comp.Sign
 			}
-			d.Components = append(d.Components, sign+comp.Code)
+			prefix := "+"
+			if sign < 0 {
+				prefix = "-"
+			}
+			d.Components = append(d.Components, prefix+comp.Code)
 		}
 		c.Hierarchy.CalcTotalDefinitions = append(c.Hierarchy.CalcTotalDefinitions, d)
 	}
-	c.Meta.UnitFactor = 1
+	if c.Meta.UnitFactor == 0 {
+		c.Meta.UnitFactor = 1
+	}
 	return c
+}
+
+// clone deep-copies the config (slices and pointers included), so freezing
+// never changes the config that is in use.
+func (c *Config) clone() *Config {
+	d := *c
+	d.SheetIndex = clonePtr(c.SheetIndex)
+	d.Columns.Skip = slices.Clone(c.Columns.Skip)
+	d.Columns.Types = slices.Clone(c.Columns.Types)
+	d.Columns.Expect = slices.Clone(c.Columns.Expect)
+	d.Hierarchy.CalcTotals = slices.Clone(c.Hierarchy.CalcTotals)
+	d.Hierarchy.GrandTotal = clonePtr(c.Hierarchy.GrandTotal)
+	d.Hierarchy.SkipRowsRegex = clonePtr(c.Hierarchy.SkipRowsRegex)
+	d.Hierarchy.Signs = slices.Clone(c.Hierarchy.Signs)
+	d.Hierarchy.CalcTotalDefinitions = nil
+	for _, def := range c.Hierarchy.CalcTotalDefinitions {
+		d.Hierarchy.CalcTotalDefinitions = append(d.Hierarchy.CalcTotalDefinitions, Definition{Name: def.Name, Components: slices.Clone(def.Components)})
+	}
+	st := &d.Hierarchy.SectionTotals
+	st.FooterRegex, st.UseFormulas, st.UseStyle = clonePtr(st.FooterRegex), clonePtr(st.UseFormulas), clonePtr(st.UseStyle)
+	d.Values.DashAsZero = clonePtr(c.Values.DashAsZero)
+	d.ManualDetection.FillColors = slices.Clone(c.ManualDetection.FillColors)
+	d.ManualDetection.HardcodedInFormulaRows = clonePtr(c.ManualDetection.HardcodedInFormulaRows)
+	d.ManualDetection.Comments = clonePtr(c.ManualDetection.Comments)
+	d.Validation.NetZeroRegex = clonePtr(c.Validation.NetZeroRegex)
+	return &d
+}
+
+func clonePtr[T any](p *T) *T {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
 }
 
 func excelizeName(col int) string {

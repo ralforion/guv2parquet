@@ -2,6 +2,7 @@ package excel
 
 import (
 	"errors"
+	"fmt"
 	"path/filepath"
 	"testing"
 
@@ -318,5 +319,55 @@ func TestNormColor(t *testing.T) {
 func TestKindString(t *testing.T) {
 	if KindError.String() != "error" || Kind(42).String() != "Kind(42)" {
 		t.Errorf("Kind.String: %q %q", KindError.String(), Kind(42).String())
+	}
+}
+
+// TestSparseStorage: storage follows the stored cells, not the <dimension>
+// element (a sheet claiming A1:Z1000 for four cells must not become a dense
+// 26,000-cell grid); formula cells without cached value and comments beyond a
+// row's last value still count.
+func TestSparseStorage(t *testing.T) {
+	f := excelize.NewFile()
+	defer f.Close()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(f.SetCellValue("Sheet1", "A1", "Position"))
+	must(f.SetCellValue("Sheet1", "B1", "Company"))
+	must(f.SetCellValue("Sheet1", "A2", "1. Revenue"))
+	must(f.SetCellValue("Sheet1", "B2", 100))
+	must(f.SetCellFormula("Sheet1", "D3", "B2*2")) // no cached value, alone in its row
+	must(f.AddComment("Sheet1", excelize.Comment{Cell: "F5", Author: "x", Text: "note"}))
+	must(f.SetSheetDimension("Sheet1", "A1:Z1000"))
+	p := filepath.Join(t.TempDir(), "sparse.xlsx")
+	must(f.SaveAs(p))
+
+	sh, err := Load(p, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored := 0
+	for _, row := range sh.cells {
+		stored += len(row)
+	}
+	tests := []struct {
+		name      string
+		got, want any
+	}{
+		{"extent", fmt.Sprint(sh.MaxRow, "x", sh.MaxCol), "5x6"},
+		{"stored cells", stored, 2 + 2 + 4 + 6}, // rows 1-2: A:B, row 3: A:D, row 4: none, row 5: A:F
+		{"formula without cache", sh.Cell(3, 4).Formula, "B2*2"},
+		{"missing cache", sh.Cell(3, 4).MissingCache(), true},
+		{"comment beyond values", sh.Cell(5, 6).Comment, "note"},
+		{"empty cell outside storage", sh.Cell(900, 20).Ref, "T900"},
+		{"empty row", sh.Cell(4, 1).Kind, KindEmpty},
+	}
+	for _, tt := range tests {
+		if fmt.Sprint(tt.got) != fmt.Sprint(tt.want) {
+			t.Errorf("%s = %v, want %v", tt.name, tt.got, tt.want)
+		}
 	}
 }

@@ -32,8 +32,12 @@ type Component struct {
 	// ("Rohergebnis", "3. Gesamtleistung"), so the Dremio recompute query of
 	// PLAN §8 can join on lvl1_code / lvl1.
 	Code string
-	Sign int // +1 / -1
-	Node *Node
+	Sign int // +1 / -1 in output terms: comp_sign, after hierarchy.signs (applySigns)
+	// SheetSign is the sign as in the sheet's formula or the config, before
+	// hierarchy.signs — what a written config must contain, since applying
+	// the signs again to output terms would flip them twice.
+	SheetSign int
+	Node      *Node
 }
 
 // CalcDef is the definition of a calc total.
@@ -139,7 +143,7 @@ func definitionFrom(f CellFormula) (*CalcDef, error) {
 	for i, term := range f.Terms {
 		ref := f.Nodes[i]
 		if ref == nil {
-			continue // empty row inside a SUM range
+			continue // empty row inside a SUM range (classify refuses non-empty ones)
 		}
 		if _, seen := signs[ref]; !seen {
 			order = append(order, ref)
@@ -170,14 +174,12 @@ func definitionFrom(f CellFormula) (*CalcDef, error) {
 // ErrConfigDefinition marks unusable configured calc-total definitions.
 var ErrConfigDefinition = errors.New("invalid calc_total_definitions")
 
-// level1 finds a level-1 node (not thereof) by code ("3", "3.") or by name or
-// label, case- and umlaut-insensitive.
+// level1 finds a level-1 node (not thereof) by code ("3", "3.", "K10" of a
+// code_regex) or by name or label, case- and umlaut-insensitive.
 func level1(nodes []*Node, ref string) *Node {
-	if c, ok := ParseCode(ref); ok {
-		for _, n := range nodes {
-			if n.Depth == 1 && n.Type != Thereof && n.Code == c.String() {
-				return n
-			}
+	for _, n := range nodes {
+		if n.Depth == 1 && n.Type != Thereof && codeMatches(n, ref) {
+			return n
 		}
 	}
 	f := foldName(ref)
@@ -187,6 +189,27 @@ func level1(nodes []*Node, ref string) *Node {
 		}
 	}
 	return nil
+}
+
+// codeMatches reports whether ref names node n by code: the normalised code
+// ("2.1", "K10.2"), the code as written in the sheet ("2.1.", "K10-2"), or —
+// for the built-in numbering — any spelling the parser normalises the same
+// ("IV." = "IV"). Comparison ignores case and a trailing ".". Codes from a
+// code_regex never go through the built-in parser, which may not accept them.
+func codeMatches(n *Node, ref string) bool {
+	if n.Code == "" {
+		return false
+	}
+	norm := func(s string) string { return strings.TrimSuffix(strings.TrimSpace(s), ".") }
+	r := norm(ref)
+	if r == "" {
+		return false
+	}
+	if strings.EqualFold(r, norm(n.Code)) || (n.RawCode != "" && strings.EqualFold(r, norm(n.RawCode))) {
+		return true
+	}
+	c, ok := ParseCode(ref)
+	return ok && n.Code == c.String()
 }
 
 // applyConfigDefinitions sets the configured definitions (calc_source =

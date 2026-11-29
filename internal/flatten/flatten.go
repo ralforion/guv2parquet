@@ -1,6 +1,7 @@
 package flatten
 
 import (
+	"strconv"
 	"time"
 
 	"github.com/ralforion/guv2parquet/internal/excel"
@@ -62,7 +63,12 @@ func Flatten(sh *excel.Sheet, l *layout.Layout, t *hierarchy.Tree, m Meta) Resul
 			r.EntityCode, r.EntityName, r.ColumnType = model.Str(vc.EntityCode), model.StrOrNil(vc.EntityName), model.Str(string(vc.Type))
 			if n.TotalPosition == hierarchy.TotalComputed {
 				if sum, ok := childSum(sh, n, vc.Col, m.Values); ok {
-					r.Value = sum.Ptr16()
+					if sum.InRange() {
+						r.Value = sum.Ptr16()
+					} else { // NULL and a validation error, never a wrapped number
+						res.Issues = append(res.Issues, CellIssue{Ref: excel.ColumnName(vc.Col) + strconv.Itoa(n.Row), Status: StatusOverflow,
+							Raw: "computed sum of the children " + sum.String(), Node: n, Column: vc})
+					}
 				}
 			}
 			if row != 0 {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -174,20 +175,6 @@ func TestConvertBatchArgumentErrors(t *testing.T) {
 			t.Errorf("%v: err = %v, want %q", tt.args, err, tt.want)
 		}
 	}
-	// two inputs with the same name in different directories
-	a, b := filepath.Join(dir, "a"), filepath.Join(dir, "b")
-	for _, d := range []string{a, b} {
-		if err := os.MkdirAll(d, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		data, _ := os.ReadFile(refWorkbook)
-		if err := os.WriteFile(filepath.Join(d, "GuV.xlsx"), data, 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, _, err := runCLI(t, "convert", "--in", filepath.Join(dir, "*", "GuV.xlsx"), "--out", t.TempDir()); err == nil || !strings.Contains(err.Error(), "would both be written as GuV.parquet") {
-		t.Errorf("duplicate names: %v", err)
-	}
 }
 
 func TestConvertSingleIntoDirectory(t *testing.T) {
@@ -219,4 +206,96 @@ func TestValidateBatch(t *testing.T) {
 	if _, _, err := runCLI(t, "validate", "--in", glob, "--report", filepath.Join(reports, "r.csv")); err == nil || !strings.Contains(err.Error(), "--report must be a directory") {
 		t.Errorf("report file in batch: %v", err)
 	}
+}
+
+// TestBatchSameFileNames: oct/GuV.xlsx and nov/GuV.xlsx are two reports.
+// Every input is named by its path below the inputs' common folder — in
+// source_file, the per-input outputs and the reports — so neither --merge
+// nor the reports can mix them up (both used the bare file name, and the
+// merged records were indistinguishable).
+func TestBatchSameFileNames(t *testing.T) {
+	dir := t.TempDir()
+	data, err := os.ReadFile(refWorkbook)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []string{"oct", "nov"} {
+		if err := os.MkdirAll(filepath.Join(dir, "in", d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "in", d, "GuV.xlsx"), data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	glob := filepath.Join(dir, "in", "*", "GuV.xlsx")
+	sources := func(path string) map[string]int {
+		recs, err := parquet.ReadFile[model.Record](path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]int{}
+		for _, r := range recs {
+			got[r.SourceFile]++
+		}
+		return got
+	}
+
+	t.Run("merge keeps the sources apart", func(t *testing.T) {
+		out, reports := filepath.Join(dir, "merged.parquet"), filepath.Join(dir, "reports")
+		if _, stderr, err := runCLI(t, "convert", "--in", glob, "--merge", "--out", out, "--report", reports, "--strict"); err != nil {
+			t.Fatalf("%v\n%s", err, stderr)
+		}
+		if got := fmt.Sprint(sources(out)); got != "map[nov/GuV.xlsx:176 oct/GuV.xlsx:176]" {
+			t.Errorf("source_file counts = %s", got)
+		}
+		for _, d := range []string{"oct", "nov"} {
+			if _, err := os.Stat(filepath.Join(reports, d, "GuV.report.csv")); err != nil {
+				t.Errorf("report of %s: %v", d, err)
+			}
+		}
+	})
+	t.Run("one output per input, mirrored", func(t *testing.T) {
+		out := filepath.Join(dir, "out")
+		if err := os.Mkdir(out, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if _, stderr, err := runCLI(t, "convert", "--in", glob, "--out", out); err != nil {
+			t.Fatalf("%v\n%s", err, stderr)
+		}
+		for _, d := range []string{"oct", "nov"} {
+			if got := fmt.Sprint(sources(filepath.Join(out, d, "GuV.parquet"))); got != "map["+d+"/GuV.xlsx:176]" {
+				t.Errorf("%s: source_file counts = %s", d, got)
+			}
+		}
+	})
+	t.Run("validate names the inputs the same way", func(t *testing.T) {
+		stdout, _, err := runCLI(t, "validate", "--in", glob)
+		if err != nil || !strings.Contains(stdout, "validated nov/GuV.xlsx") || !strings.Contains(stdout, "validated oct/GuV.xlsx") {
+			t.Errorf("validate: %v\n%s", err, stdout)
+		}
+	})
+	t.Run("inputs in one folder keep their file name", func(t *testing.T) {
+		if got := fmt.Sprint(batchNames([]string{filepath.Join(dir, "a.xlsx"), filepath.Join(dir, "b.xlsx")})); got != "[a.xlsx b.xlsx]" {
+			t.Errorf("names = %s", got)
+		}
+	})
+	t.Run("same output name is refused before anything is written", func(t *testing.T) {
+		d := filepath.Join(dir, "dup")
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for _, n := range []string{"GuV.xlsx", "GuV.xlsm"} {
+			if err := os.WriteFile(filepath.Join(d, n), data, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		out := t.TempDir()
+		_, _, err := runCLI(t, "convert", "--in", filepath.Join(d, "GuV.*"), "--out", out)
+		if err == nil || !strings.Contains(err.Error(), "are the same file; one would overwrite the other") {
+			t.Fatalf("err = %v", err)
+		}
+		if got := names(t, out); got != "" {
+			t.Errorf("written despite the collision: %s", got)
+		}
+	})
 }

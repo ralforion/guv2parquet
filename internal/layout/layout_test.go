@@ -238,6 +238,36 @@ func TestDetectSynthetic(t *testing.T) {
 			types:   []ColumnType{Entity, Entity},
 			codes:   []string{"P1", "P2"},
 		},
+		{
+			// SAP exports often store amounts as text: such a column is a value
+			// column, and an unnumbered total with text amounts ends the data
+			// (it used to be dropped silently, with 0 warnings)
+			name: "amounts stored as text, final total with text amounts",
+			rows: [][]any{
+				{"Position", "Company A", "Company B", "Kommentar"},
+				{"1. Revenue", "100", 200, "ok"},
+				{"2. Cost", "-50", -80, "-"},
+				{"3. Other", "1.234,56", "(1.234)", nil},
+				{"EBITDA", "1.284,56", "-1.114", nil},
+			},
+			want:    Layout{HeaderRow: 1, FirstDataRow: 2, LastDataRow: 5, LabelMode: Combined, CodeCol: 1, TextCol: 1},
+			headers: []string{"Company A", "Company B"},
+			types:   []ColumnType{Entity, Entity},
+			codes:   []string{"Company A", "Company B"},
+		},
+		{
+			name: "a column of dashes and text is no value column",
+			rows: [][]any{
+				{"Position", "A", "Notes"},
+				{"1. X", 1, "-"},
+				{"2. Y", "2", "–"},
+				{"3. Z", 3, "see note"},
+			},
+			want:    Layout{HeaderRow: 1, FirstDataRow: 2, LastDataRow: 4, LabelMode: Combined, CodeCol: 1, TextCol: 1},
+			headers: []string{"A"},
+			types:   []ColumnType{Entity},
+			codes:   []string{"A"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

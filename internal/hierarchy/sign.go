@@ -19,11 +19,9 @@ var ErrSign = errors.New("invalid sign override")
 // findNode resolves a reference at any level: by code, else by name or label
 // (case- and umlaut-insensitive); several nodes with that name are ambiguous.
 func findNode(nodes []*Node, ref string) (*Node, error) {
-	if c, ok := ParseCode(ref); ok {
-		for _, n := range nodes {
-			if n.Code == c.String() {
-				return n, nil
-			}
+	for _, n := range nodes {
+		if n.Type != Thereof && codeMatches(n, ref) {
+			return n, nil
 		}
 	}
 	var found []*Node
@@ -82,6 +80,7 @@ func (t *Tree) applySigns(overrides []SignOverride) error {
 		}
 		for i := range n.Calc.Components {
 			c := &n.Calc.Components[i]
+			c.SheetSign = c.Sign
 			c.Sign *= n.Sign * c.Node.Sign
 		}
 	}

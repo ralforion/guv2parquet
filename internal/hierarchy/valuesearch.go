@@ -92,17 +92,20 @@ func (t *Tree) searchOne(sh *excel.Sheet, n *Node, cols []int, prev *Node, since
 		values[x] = out
 		return out
 	}
-	fits := func(comps []*Node, signs []int, base []float64) bool {
+	valuesOf := func(comps []*Node) [][]float64 {
 		vals := make([][]float64, len(comps))
 		for j, x := range comps {
 			vals[j] = value(x)
 		}
+		return vals
+	}
+	fits := func(vals [][]float64, signs []int, base []float64) bool {
 		for i := range target {
 			sum := 0.0
 			if base != nil {
 				sum = base[i]
 			}
-			for j := range comps {
+			for j := range vals {
 				sum += float64(signs[j]) * vals[j][i]
 			}
 			if math.Abs(sum-target[i]) > opts.Tolerance {
@@ -112,27 +115,41 @@ func (t *Tree) searchOne(sh *excel.Sheet, n *Node, cols []int, prev *Node, since
 		return true
 	}
 
+	// Both searches share one budget of candidates (3^MaxSections, the
+	// from-scratch size), so neither can grow beyond it; candidates are
+	// generated one by one, never materialised.
+	budget := math.Pow(3, float64(opts.MaxSections))
 	var found []*CalcDef
+	var skipped []string
 	if prev != nil { // running total: prev ± each section since then
-		base := value(prev)
-		for _, signs := range signCombos(len(since), []int{1, -1}) {
-			if fits(since, signs, base) {
-				found = append(found, searchDef(append([]*Node{prev}, since...), append([]int{1}, signs...)))
-			}
+		if math.Pow(2, float64(len(since))) > budget {
+			skipped = append(skipped, fmt.Sprintf("running total over %d sections exceeds the search limit", len(since)))
+		} else {
+			base, vals := value(prev), valuesOf(since)
+			eachCombo(len(since), []int{1, -1}, func(signs []int) {
+				if fits(vals, signs, base) {
+					found = append(found, searchDef(append([]*Node{prev}, since...), append([]int{1}, signs...)))
+				}
+			})
 		}
 	}
 	if len(found) == 0 {
 		if len(sections) > opts.MaxSections {
-			fail(fmt.Sprintf("running total does not fit, and %d level-1 sections exceed the search limit of %d", len(sections), opts.MaxSections))
+			reason := fmt.Sprintf("%d level-1 sections exceed the search limit of %d", len(sections), opts.MaxSections)
+			if prev != nil && len(skipped) == 0 {
+				reason = "running total does not fit, and " + reason
+			}
+			fail(strings.Join(append(skipped, reason), "; "))
 			return
 		}
-		for _, signs := range signCombos(len(sections), []int{1, -1, 0}) {
-			if fits(sections, signs, nil) {
+		vals := valuesOf(sections)
+		eachCombo(len(sections), []int{1, -1, 0}, func(signs []int) {
+			if fits(vals, signs, nil) {
 				if d := searchDef(sections, signs); len(d.Components) > 0 {
 					found = append(found, d)
 				}
 			}
-		}
+		})
 	}
 	switch len(found) {
 	case 0:
@@ -168,20 +185,29 @@ func searchDef(nodes []*Node, signs []int) *CalcDef {
 	return d
 }
 
-// signCombos lists all assignments of the given signs to n positions; the
-// first sign varies slowest, so "all +1" comes first.
-func signCombos(n int, signs []int) [][]int {
-	combos := [][]int{{}}
-	for range n {
-		var next [][]int
-		for _, c := range combos {
-			for _, s := range signs {
-				next = append(next, append(append([]int{}, c...), s))
-			}
-		}
-		combos = next
+// eachCombo calls fn with every assignment of the given signs to n
+// positions, like an odometer: the first position varies slowest, so "all
+// signs[0]" comes first. The slice is reused between calls — fn must copy
+// what it keeps. Memory stays O(n) for any number of candidates.
+func eachCombo(n int, signs []int, fn func([]int)) {
+	combo, idx := make([]int, n), make([]int, n)
+	for i := range combo {
+		combo[i] = signs[0]
 	}
-	return combos
+	for {
+		fn(combo)
+		i := n - 1
+		for ; i >= 0; i-- {
+			if idx[i]++; idx[i] < len(signs) {
+				combo[i] = signs[idx[i]]
+				break
+			}
+			idx[i], combo[i] = 0, signs[0]
+		}
+		if i < 0 {
+			return
+		}
+	}
 }
 
 // nodeValueAt is the cached number of node x in column col. Empty cells count

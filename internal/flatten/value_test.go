@@ -62,55 +62,6 @@ func TestParseCell(t *testing.T) {
 	}
 }
 
-func TestNormalizeNumber(t *testing.T) {
-	tests := []struct {
-		in, locale, want string
-		ok               bool
-	}{
-		{"1.234,56", "de", "1234.56", true},
-		{"1,234.56", "de", "1234.56", true}, // both separators: unambiguous in any locale
-		{"1.234.567,8", "de", "1234567.8", true},
-		{"1,234,567.89", "de", "1234567.89", true},
-		{"1.234.567", "de", "1234567", true},
-		{"1,234,567", "en", "1234567", true},
-		{"1.234", "de", "1234", true},
-		{"1.234", "en", "1.234", true},
-		{"1,234", "de", "1.234", true},
-		{"1,234", "en", "1234", true},
-		{"1234.567", "de", "1234.567", true}, // 4 digits before: not thousands
-		{"12,5", "de", "12.5", true},
-		{"12.5", "de", "12.5", true},
-		{",5", "de", ".5", true},
-		{"(1.234)", "de", "-1234", true},
-		{"( 1.234,5 )", "de", "-1234.5", true},
-		{"1.234-", "de", "-1234", true}, // SAP trailing minus
-		{"−5", "de", "-5", true},        // U+2212
-		{"– 5", "de", "-5", true},
-		{"+5", "de", "5", true},
-		{"1 234,56", "de", "1234.56", true},
-		{"1 234,56", "de", "1234.56", true},
-		{"1'234.56", "en", "1234.56", true},
-		{"1.5E+3", "de", "1.5E+3", true},
-		{"1.234.5", "de", "", false},
-		{"1.2,3", "de", "", false},
-		{"12,34.5", "de", "", false},
-		{"1.234,5,6", "de", "", false},
-		{"1.234,", "de", "", false},
-		{"(-5)", "de", "", false},
-		{"-5-", "de", "", false},
-		{"12%", "de", "", false},
-		{"€ 12", "de", "", false},
-		{"abc", "de", "", false},
-		{"()", "de", "", false},
-	}
-	for _, tt := range tests {
-		got, ok := normalizeNumber(tt.in, tt.locale)
-		if got != tt.want || ok != tt.ok {
-			t.Errorf("normalizeNumber(%q, %s) = %q %v, want %q %v", tt.in, tt.locale, got, ok, tt.want, tt.ok)
-		}
-	}
-}
-
 // TestParseCellWorkbook reads real excelize cells: numbers, numbers stored as
 // text, an error literal, a formula without cache.
 func TestParseCellWorkbook(t *testing.T) {

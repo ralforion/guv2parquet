@@ -124,7 +124,11 @@ func (d Decimal) IsZero() bool { return d.Sign() == 0 }
 // Cmp compares d and e: -1, 0, +1.
 func (d Decimal) Cmp(e Decimal) int { return d.unscaled().Cmp(e.unscaled()) }
 
-// Add returns d + e (exact; may exceed 38 digits only for absurd sums).
+// InRange reports whether d fits DECIMAL(38,4). Parsed values always do;
+// sums (Add, Sub) may not, so check before encoding a computed value.
+func (d Decimal) InRange() bool { return d.unscaled().CmpAbs(maxUnscaled) <= 0 }
+
+// Add returns d + e, exact; the result may exceed DECIMAL(38,4) (see InRange).
 func (d Decimal) Add(e Decimal) Decimal {
 	return Decimal{u: new(big.Int).Add(d.unscaled(), e.unscaled())}
 }
@@ -148,17 +152,21 @@ func (d Decimal) Float64() float64 {
 
 // Bytes16 encodes the unscaled value as 16-byte big-endian two's complement,
 // the FIXED_LEN_BYTE_ARRAY(16) representation of DECIMAL(38,4) in Parquet.
-func (d Decimal) Bytes16() [16]byte {
-	var out [16]byte
+// ok is false (and the bytes zero) when d exceeds DECIMAL(38,4): such a value
+// would wrap to a wrong number, or not fit 16 bytes at all.
+func (d Decimal) Bytes16() (out [16]byte, ok bool) {
+	if !d.InRange() {
+		return out, false
+	}
 	u := d.unscaled()
 	if u.Sign() >= 0 {
 		u.FillBytes(out[:])
-		return out
+		return out, true
 	}
 	// two's complement: 2^128 + u
 	twos := new(big.Int).Add(new(big.Int).Lsh(big.NewInt(1), 128), u)
 	twos.FillBytes(out[:])
-	return out
+	return out, true
 }
 
 // DecimalFromBytes16 decodes Bytes16.
@@ -170,8 +178,12 @@ func DecimalFromBytes16(b [16]byte) Decimal {
 	return Decimal{u: u}
 }
 
-// Ptr16 returns a pointer to Bytes16, for the optional Parquet value column.
+// Ptr16 returns a pointer to Bytes16, for the optional Parquet value column;
+// nil (NULL) when d exceeds DECIMAL(38,4) — callers report that via InRange.
 func (d Decimal) Ptr16() *[16]byte {
-	b := d.Bytes16()
+	b, ok := d.Bytes16()
+	if !ok {
+		return nil
+	}
 	return &b
 }

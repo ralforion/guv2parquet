@@ -49,12 +49,12 @@ wrote out/report.csv (validation report, 1 findings)
 | Command | Flags | What it does |
 |---|---|---|
 | `convert` | `--in` (req., file or glob), `--out` (req.), `--config`, `--sheet`, `--period YYYY-MM-DD`, `--scenario` (default `ACT`), `--csv`, `--report`, `--strict`, `--merge` | Full pipeline; writes Parquet (Snappy, written atomically), optionally the records as CSV and the validation report |
-| `inspect` | `--in` (req.), `--config`, `--sheet`, `--rows N` (default 20, 0 = all), `--write-config` | Prints layout, value columns, first data rows, hierarchy, the decision for every unnumbered row, calc-total definitions and warnings; `--write-config` freezes the detection as YAML |
+| `inspect` | `--in` (req.), `--config`, `--sheet`, `--rows N` (default 20, 0 = all), `--write-config` | Prints layout, value columns, first data rows, hierarchy, the decision for every unnumbered row, calc-total definitions and warnings; `--write-config` freezes the detection as YAML, on top of `--config` (its signs, units, locale, … are kept) |
 | `validate` | `--in` (req., file or glob), `--config`, `--sheet`, `--report`, `--strict` | Same pipeline and checks, writes nothing but the report |
 | `config check FILE…` | | Checks config files against the schema and the config rules, without a workbook; exit code 1 if any is invalid |
 | `config schema` | `--out` | Prints (or writes) the JSON Schema of the config, for editors |
 
-**Batch:** `--in "input/*.xlsx"` converts every match (sorted; Excel lock files `~$…` are skipped) with one config and one `load_ts`: one Parquet per input into the `--out` directory (`--csv` likewise), or with `--merge` all records into the one `--out` file (`source_file` tells them apart). `--report` is then a directory with one `<input>.report.csv` each. Without `--merge` a broken file does not stop the others (exit code 1 at the end, the failed files listed); with `--merge` any failure — or a `--strict` error — writes nothing. A single `--in` file with an existing directory as `--out` writes `<dir>/<input>.parquet`.
+**Batch:** `--in "input/*.xlsx"` converts every match (sorted; Excel lock files `~$…` are skipped) with one config and one `load_ts`: one Parquet per input into the `--out` directory (`--csv` likewise), or with `--merge` all records into the one `--out` file (`source_file` tells them apart). `--report` is then a directory with one `<input>.report.csv` each. Each input is named by its path below the inputs' common folder — `GuV_10.xlsx` for files in one folder, `oct/GuV.xlsx` and `nov/GuV.xlsx` for `--in "input/*/GuV.xlsx"` — in `source_file` and in the per-input output and report paths (`out/oct/GuV.parquet`), so files with the same name stay apart. Without `--merge` a broken file does not stop the others (exit code 1 at the end, the failed files listed); with `--merge` any failure — or a `--strict` error — writes nothing. A single `--in` file with an existing directory as `--out` writes `<dir>/<input>.parquet`. Before anything is read, every command checks that no file it writes (`--out`, `--csv`, `--report`, `--write-config`, per-input files) is another one it writes, the workbook or the config — compared resolved, case-insensitively on macOS/Windows, and via links.
 
 ```bash
 guv2parquet convert --in "input/GuV_2026-*.xlsx" --out out/                          # out/GuV_2026-09.parquet, …
@@ -97,51 +97,57 @@ Flat schema, Snappy, one row group, no unsigned ints, no nanosecond timestamps �
 Put the files in a Dremio source (S3/MinIO/ADLS/NAS), one folder per scenario/period (or Hive-style `period=2026-10/scenario=ACT/`), promote the folder as dataset `guv`, then create views so BI users only see fact rows:
 
 ```sql
-CREATE VIEW guv_values           AS SELECT * FROM guv WHERE record_type = 'value';
-CREATE VIEW guv_thereof          AS SELECT * FROM guv WHERE record_type = 'thereof';
+-- One report = one sheet of one workbook for a period and scenario; a folder
+-- holds many (months, scenarios, --merge files). report_key keeps every join
+-- and sum inside one report.
+CREATE VIEW guv_rows             AS SELECT *, source_file || '|' || source_sheet || '|' || COALESCE(CAST(period AS VARCHAR), '') || '|' || scenario AS report_key
+  FROM guv;
+CREATE VIEW guv_values           AS SELECT * FROM guv_rows WHERE record_type = 'value';
+CREATE VIEW guv_thereof          AS SELECT * FROM guv_rows WHERE record_type = 'thereof';
 CREATE VIEW guv_calc_definitions AS
-  SELECT lvl1 AS calc_total, comp_seq, comp_type, comp_code, comp_sign, calc_source
-  FROM guv WHERE record_type = 'calc_component';
+  SELECT report_key, source_file, period, scenario, lvl1 AS calc_total, comp_seq, comp_type, comp_code, comp_sign, calc_source
+  FROM guv_rows WHERE record_type = 'calc_component';
 ```
 
-Queries (all verified on the reference output):
+Queries (verified on the reference output, and on a merged file of two reports — `TestDuckDBMergedReports`):
 
 ```sql
 -- Level-1 aggregates and calc totals per entity
-SELECT lvl1, entity_code, value
+SELECT period, scenario, lvl1, entity_code, value
 FROM guv_values
 WHERE grouping_lvl1 = 0 AND grouping_lvl2 = 1      -- or: grouping_id = 7
-ORDER BY sort_order;
+ORDER BY report_key, sort_order;
 
 -- Level-2 subtotals only
-SELECT lvl1, lvl2, entity_code, value FROM guv_values WHERE grouping_id = 3;
+SELECT period, lvl1, lvl2, entity_code, value FROM guv_values WHERE grouping_id = 3;
 
 -- Details only (for own rollups) — includes ragged leaves at level 1/2/3.
--- Summed per entity they give the net result (reference file, Gesamt: 1,396,500).
+-- Summed per report and entity they give the net result (reference file, Gesamt: 1,396,500).
 SELECT * FROM guv_values WHERE grouping_id = 0;
 
 -- Share of each level-2 position in its level-1 parent (%)
-SELECT c.lvl1, c.lvl2, c.entity_code, (c.value / p.value) * 100 AS pct_of_parent
+SELECT c.period, c.lvl1, c.lvl2, c.entity_code, (c.value / p.value) * 100 AS pct_of_parent
 FROM guv_values c
 JOIN guv_values p
-  ON p.entity_code = c.entity_code AND p.lvl1 = c.lvl1 AND p.grouping_id = 7
+  ON p.report_key = c.report_key AND p.entity_code = c.entity_code AND p.lvl1 = c.lvl1 AND p.grouping_id = 7
 WHERE c.lvl2 IS NOT NULL AND c.grouping_lvl2 = 0 AND c.lvl3 IS NULL;
 
 -- Which sections / totals feed each calculated total
-SELECT * FROM guv_calc_definitions ORDER BY calc_total, comp_seq;
+SELECT * FROM guv_calc_definitions ORDER BY report_key, calc_total, comp_seq;
 
 -- Recompute calculated totals from their definition and compare with the sheet
-SELECT t.entity_code, t.lvl1 AS calc_total, t.value AS sheet_value,
+SELECT t.period, t.scenario, t.source_file, t.entity_code, t.lvl1 AS calc_total, t.value AS sheet_value,
        SUM(d.comp_sign * g.value) AS recomputed
 FROM guv_values t
-JOIN guv_calc_definitions d ON d.calc_total = t.lvl1
+JOIN guv_calc_definitions d ON d.report_key = t.report_key AND d.calc_total = t.lvl1
 JOIN guv_values g
-  ON g.entity_code = t.entity_code
+  ON g.report_key = t.report_key
+ AND g.entity_code = t.entity_code
  AND g.lvl2 IS NULL                                     -- level-1 row (section or calc total)
  AND (   (d.comp_type = 'section'    AND g.lvl1_code = d.comp_code)
       OR (d.comp_type = 'calc_total' AND g.lvl1      = d.comp_code))
 WHERE t.node_type = 'calc_total'
-GROUP BY t.entity_code, t.lvl1, t.value;
+GROUP BY t.report_key, t.period, t.scenario, t.source_file, t.entity_code, t.lvl1, t.value;
 
 -- "davon" rows (never part of the sums above)
 SELECT lvl1, lvl2, lvl3, entity_code, value FROM guv_thereof;
@@ -158,22 +164,28 @@ FROM guv_values WHERE is_manual;
 ```sql
 -- duckdb   (or: duckdb guv.duckdb to keep the views)
 CREATE VIEW guv                  AS SELECT * FROM read_parquet('out/guv.parquet');   -- or 'out/*.parquet'
-CREATE VIEW guv_values           AS SELECT * FROM guv WHERE record_type = 'value';
-CREATE VIEW guv_thereof          AS SELECT * FROM guv WHERE record_type = 'thereof';
+-- One report = one sheet of one workbook for a period and scenario; a folder
+-- holds many (months, scenarios, --merge files). report_key keeps every join
+-- and sum inside one report.
+CREATE VIEW guv_rows             AS SELECT *, source_file || '|' || source_sheet || '|' || COALESCE(CAST(period AS VARCHAR), '') || '|' || scenario AS report_key
+  FROM guv;
+CREATE VIEW guv_values           AS SELECT * FROM guv_rows WHERE record_type = 'value';
+CREATE VIEW guv_thereof          AS SELECT * FROM guv_rows WHERE record_type = 'thereof';
 CREATE VIEW guv_calc_definitions AS
-  SELECT lvl1 AS calc_total, comp_seq, comp_type, comp_code, comp_sign, calc_source
-  FROM guv WHERE record_type = 'calc_component';
+  SELECT report_key, source_file, period, scenario, lvl1 AS calc_total, comp_seq, comp_type, comp_code, comp_sign, calc_source
+  FROM guv_rows WHERE record_type = 'calc_component';
 
--- every Dremio query above runs unchanged, e.g. the level-1 rows as a P&L per entity:
-PIVOT (SELECT lvl1, sort_order, entity_code, value FROM guv_values WHERE grouping_id = 7)
+-- every Dremio query above runs unchanged, e.g. the level-1 rows as a P&L per entity
+-- (one per report: source_file, period and scenario keep several reports apart):
+PIVOT (SELECT source_file, period, scenario, lvl1, sort_order, entity_code, value FROM guv_values WHERE grouping_id = 7)
 ON entity_code USING sum(value)
-ORDER BY sort_order;
+ORDER BY source_file, period, scenario, sort_order;
 
 -- types as written: value DECIMAL(38,4), period DATE, load_ts TIMESTAMP WITH TIME ZONE
 DESCRIBE guv;
 ```
 
-**Checking a converted file.** `scripts/duckdb-check.sql` verifies any output file independently of guv2parquet's own Parquet library: column types, plausible dates, the NULL rules of each `record_type`, the grouping invariants (0/1, monotonic, flag ⇒ level NULL, bitmask, `grouping_id = 0` ⇔ `is_leaf`), unique keys, and it reports calc totals that deviate from their definition. A failing check exits with code 1:
+**Checking a converted file.** `scripts/duckdb-check.sql` verifies any output file independently of guv2parquet's own Parquet library: column types, plausible dates, the NULL rules of each `record_type`, the grouping invariants (0/1, monotonic, flag ⇒ level NULL, bitmask, `grouping_id = 0` ⇔ `is_leaf`), unique keys per report, and it reports calc totals that deviate from their definition. It works on a file or folder holding several reports (`--merge`, months, scenarios): keys and joins stay within `source_file`, `source_sheet`, `period`, `scenario`. A failing check exits with code 1:
 
 ```bash
 make check-parquet FILE=out/guv.parquet

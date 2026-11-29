@@ -62,14 +62,14 @@ func (t *Tree) analyzeFormulas(sh *excel.Sheet, l *layout.Layout) {
 			if !c.IsFormula() {
 				continue
 			}
-			n.Formulas = append(n.Formulas, classify(n, c, byRow, hidden))
+			n.Formulas = append(n.Formulas, classify(sh, n, c, byRow, hidden))
 		}
 		t.applyFormulaClass(n)
 	}
 }
 
 // classify analyses one formula cell of node n.
-func classify(n *Node, c excel.Cell, byRow map[int]*Node, hidden map[int]bool) CellFormula {
+func classify(sh *excel.Sheet, n *Node, c excel.Cell, byRow map[int]*Node, hidden map[int]bool) CellFormula {
 	cf := CellFormula{Ref: c.Ref, Col: c.Col, Text: c.Formula, Class: ClassOther}
 	terms, err := ParseFormula(c.Formula)
 	if err != nil {
@@ -91,8 +91,12 @@ func classify(n *Node, c excel.Cell, byRow map[int]*Node, hidden map[int]bool) C
 		case ref == nil && hidden[term.Row]:
 			cf.Problem = fmt.Sprintf("references hidden row %d, which skip_hidden leaves out", term.Row)
 			return cf
-		case ref == nil && term.FromRange:
-			continue // empty or unlabelled row inside a SUM range
+		case ref == nil && term.FromRange && isBlank(sh.Cell(term.Row, term.Col)):
+			continue // empty row inside a SUM range
+		case ref == nil && term.FromRange: // an amount the definition would silently leave out
+			rc := sh.Cell(term.Row, term.Col)
+			cf.Problem = fmt.Sprintf("its range includes %s = %s in row %d, which is no position row", rc.Ref, cellText(rc), term.Row)
+			return cf
 		case ref == nil:
 			cf.Problem = fmt.Sprintf("references row %d, which is no position", term.Row)
 			return cf
@@ -120,6 +124,18 @@ func classify(n *Node, c excel.Cell, byRow map[int]*Node, hidden map[int]bool) C
 		cf.Problem = "mixes rows inside and outside its own section"
 	}
 	return cf
+}
+
+// isBlank: a cell that adds nothing to a SUM — no value and no formula.
+func isBlank(c excel.Cell) bool {
+	return !c.IsFormula() && strings.TrimSpace(c.Value) == ""
+}
+
+func cellText(c excel.Cell) string {
+	if c.IsFormula() && c.Value == "" {
+		return "=" + c.Formula
+	}
+	return c.Value
 }
 
 func isDescendant(x, ancestor *Node) bool {

@@ -80,7 +80,7 @@ Rules:
 | `is_formula`      | BOOLEAN                        | cell contained a formula |
 | `formula`         | STRING, nullable               | formula text (audit trail) |
 | `is_manual`       | BOOLEAN                        | detected manual correction (see §5) |
-| `source_file`     | STRING                         | |
+| `source_file`     | STRING                         | file name; in a batch the path below the inputs' common folder (`oct/GuV.xlsx`) |
 | `source_sheet`    | STRING                         | |
 | `source_cell`     | STRING                         | e.g. `F37` — makes every number traceable |
 | `load_ts`         | TIMESTAMP (millis, UTC)        | use MILLIS, not NANOS (Dremio-friendly) |
@@ -157,7 +157,7 @@ Go ≥ 1.24, single static binary (`CGO_ENABLED=0`), cross-compiled for Windows/
 
 ### 4.1 Layout config (YAML)
 
-**The config is optional.** Default is auto-detection (header row, code/text columns, value columns, column types from header text, hierarchy from codes, aggregates and calc totals from formulas). `inspect --write-config layout.yaml` writes what was detected; that file can be reviewed, adjusted and frozen per report — it then acts as a contract (a new export that doesn't match fails instead of being read differently). The YAML only overrides what it sets.
+**The config is optional.** Default is auto-detection (header row, code/text columns, value columns, column types from header text, hierarchy from codes, aggregates and calc totals from formulas). `inspect --write-config layout.yaml` writes what was detected (on top of `--config`, whose other keys it keeps — signs, units, locale, code_regex, … — with definitions in sheet terms, so the frozen config converts identically); that file can be reviewed, adjusted and frozen per report — it then acts as a contract (a new export that doesn't match fails instead of being read differently). The YAML only overrides what it sets.
 
 A config is needed when formulas were pasted as values, there are several header/title rows or columns to skip, footer totals / "davon" rows exist, manual corrections are marked by colours, or the layout must be enforced. A JSON Schema for editor validation can be generated from the Go config struct (`github.com/invopop/jsonschema`) — M7.
 
@@ -414,17 +414,22 @@ Example queries:
 
 ```sql
 -- Views: keep BI users on the fact rows
-CREATE VIEW guv_values           AS SELECT * FROM guv WHERE record_type = 'value';
-CREATE VIEW guv_thereof          AS SELECT * FROM guv WHERE record_type = 'thereof';
+-- One report = one sheet of one workbook for a period and scenario; a folder
+-- holds many (months, scenarios, --merge files). report_key keeps every join
+-- and sum inside one report.
+CREATE VIEW guv_rows             AS SELECT *, source_file || '|' || source_sheet || '|' || COALESCE(CAST(period AS VARCHAR), '') || '|' || scenario AS report_key
+  FROM guv;
+CREATE VIEW guv_values           AS SELECT * FROM guv_rows WHERE record_type = 'value';
+CREATE VIEW guv_thereof          AS SELECT * FROM guv_rows WHERE record_type = 'thereof';
 CREATE VIEW guv_calc_definitions AS
-  SELECT lvl1 AS calc_total, comp_seq, comp_type, comp_code, comp_sign, calc_source
-  FROM guv WHERE record_type = 'calc_component';
+  SELECT report_key, source_file, period, scenario, lvl1 AS calc_total, comp_seq, comp_type, comp_code, comp_sign, calc_source
+  FROM guv_rows WHERE record_type = 'calc_component';
 
 -- Level-1 aggregates per entity
-SELECT lvl1, entity_code, value
+SELECT period, scenario, lvl1, entity_code, value
 FROM guv_values
 WHERE grouping_lvl1 = 0 AND grouping_lvl2 = 1      -- or: grouping_id = 7
-ORDER BY sort_order;
+ORDER BY report_key, sort_order;
 
 -- Level-2 subtotals only
 SELECT lvl1, lvl2, entity_code, value
@@ -439,24 +444,25 @@ SELECT c.lvl1, c.lvl2, c.entity_code,
        (c.value / p.value) * 100 AS pct_of_parent
 FROM guv_values c
 JOIN guv_values p
-  ON p.entity_code = c.entity_code AND p.lvl1 = c.lvl1 AND p.grouping_id = 7
+  ON p.report_key = c.report_key AND p.entity_code = c.entity_code AND p.lvl1 = c.lvl1 AND p.grouping_id = 7
 WHERE c.lvl2 IS NOT NULL AND c.grouping_lvl2 = 0 AND (c.lvl3 IS NULL);
 
 -- Which sections / totals feed each calculated total
-SELECT * FROM guv_calc_definitions ORDER BY calc_total, comp_seq;
+SELECT * FROM guv_calc_definitions ORDER BY report_key, calc_total, comp_seq;
 
 -- Recompute calculated totals from their definition and compare with the sheet
-SELECT t.entity_code, t.lvl1 AS calc_total, t.value AS sheet_value,
+SELECT t.period, t.scenario, t.source_file, t.entity_code, t.lvl1 AS calc_total, t.value AS sheet_value,
        SUM(d.comp_sign * g.value) AS recomputed
 FROM guv_values t
-JOIN guv_calc_definitions d ON d.calc_total = t.lvl1
+JOIN guv_calc_definitions d ON d.report_key = t.report_key AND d.calc_total = t.lvl1
 JOIN guv_values g
-  ON g.entity_code = t.entity_code
+  ON g.report_key = t.report_key
+ AND g.entity_code = t.entity_code
  AND g.lvl2 IS NULL                                     -- level-1 node (section or calc total)
  AND (   (d.comp_type = 'section'    AND g.lvl1_code = d.comp_code)
       OR (d.comp_type = 'calc_total' AND g.lvl1      = d.comp_code))
 WHERE t.node_type = 'calc_total'
-GROUP BY t.entity_code, t.lvl1, t.value;
+GROUP BY t.report_key, t.period, t.scenario, t.source_file, t.entity_code, t.lvl1, t.value;
 
 -- All manual corrections
 SELECT source_cell, position_code, position_name, entity_code, value

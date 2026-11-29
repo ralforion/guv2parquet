@@ -23,6 +23,11 @@ func runInspect(cmd *cobra.Command, o *inspectOptions) error {
 	if o.rows < 0 {
 		return fmt.Errorf("inspect: --rows must be >= 0, got %d", o.rows)
 	}
+	// --write-config never replaces the workbook or the config it was
+	// derived from (the config's comments would be lost): write a new file
+	if err := checkPaths([]namedPath{{"--in", o.in}, {"--config", o.config}}, []namedPath{{"--write-config", o.writeConfig}}); err != nil {
+		return fmt.Errorf("inspect: %w", err)
+	}
 	cfg, err := loadConfig(o.config)
 	if err != nil {
 		return err
@@ -49,7 +54,7 @@ func runInspect(cmd *cobra.Command, o *inspectOptions) error {
 		return treeErr
 	}
 	if o.writeConfig != "" {
-		frozen := config.FromDetected(p.sheet, p.layout, p.tree)
+		frozen := config.FromDetected(cfg, p.sheet, p.layout, p.tree)
 		data, err := frozen.Marshal(fmt.Sprintf("guv2parquet layout config, written by `inspect --write-config` from %s (sheet %s).\n"+
 			"Review and adjust; with --config it overrides auto-detection and acts as a contract:\n"+
 			"a new export with different column headers fails instead of being read differently.", filepath.Base(o.in), p.sheet.Name))

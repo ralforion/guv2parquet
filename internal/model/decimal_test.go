@@ -79,7 +79,10 @@ func TestDecimalBytes16(t *testing.T) {
 	}
 	for _, tt := range tests {
 		d := MustParseDecimal(tt.in)
-		b := d.Bytes16()
+		b, ok := d.Bytes16()
+		if !ok {
+			t.Fatalf("%s.Bytes16() not ok", tt.in)
+		}
 		if got := fmt.Sprintf("%x", b); got != tt.want {
 			t.Errorf("%s.Bytes16() = %s, want %s", tt.in, got, tt.want)
 		}
@@ -89,12 +92,46 @@ func TestDecimalBytes16(t *testing.T) {
 	}
 	for _, s := range []string{"9999999999999999999999999999999999.9999", "-9999999999999999999999999999999999.9999", "-12050000.5", "1396500"} {
 		d := MustParseDecimal(s)
-		if back := DecimalFromBytes16(d.Bytes16()); back.String() != d.String() {
-			t.Errorf("round trip %s → %s", d, back)
+		b, ok := d.Bytes16()
+		if back := DecimalFromBytes16(b); !ok || back.String() != d.String() {
+			t.Errorf("round trip %s → %s (ok %v)", d, back, ok)
 		}
-		if p := d.Ptr16(); *p != d.Bytes16() {
+		if p := d.Ptr16(); p == nil || *p != b {
 			t.Errorf("Ptr16 mismatch for %s", d)
 		}
+	}
+}
+
+// TestDecimalOutOfRange: sums can exceed DECIMAL(38,4); encoding them must
+// neither wrap to a wrong (negative) number nor panic (FillBytes on > 16 bytes).
+func TestDecimalOutOfRange(t *testing.T) {
+	top := MustParseDecimal("9999999999999999999999999999999999.9999")
+	big9e33 := MustParseDecimal("9e33")
+	tests := []struct {
+		name string
+		d    Decimal
+		in   bool
+	}{
+		{"max", top, true},
+		{"-max", top.Neg(), true},
+		{"max + 0.0001", top.Add(MustParseDecimal("0.0001")), false},
+		{"-max - 0.0001", top.Neg().Sub(MustParseDecimal("0.0001")), false},
+		{"2 × 9e33 (wraps negative in 128 bits)", big9e33.Add(big9e33), false},
+		{"4 × 9e33 (beyond 128 bits)", big9e33.Add(big9e33).Add(big9e33).Add(big9e33), false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.d.InRange(); got != tt.in {
+				t.Fatalf("InRange = %v, want %v", got, tt.in)
+			}
+			b, ok := tt.d.Bytes16()
+			if ok != tt.in || (!ok && b != [16]byte{}) {
+				t.Errorf("Bytes16 ok = %v (%x), want %v", ok, b, tt.in)
+			}
+			if p := tt.d.Ptr16(); (p != nil) != tt.in {
+				t.Errorf("Ptr16 = %v, want non-nil %v", p, tt.in)
+			}
+		})
 	}
 }
 

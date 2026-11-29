@@ -161,3 +161,74 @@ func TestCalcDefFormula(t *testing.T) {
 		t.Errorf("Formula = %q", got)
 	}
 }
+
+// TestCustomCodeReferences: with a code_regex, positions like "K10" are no
+// built-in codes, so config references must match the node's code (or the
+// code as written) directly — definitions and sign overrides alike.
+func TestCustomCodeReferences(t *testing.T) {
+	codes, err := NewCodePattern(`^(K\d+)(?:-(\d+))?\s+(.+)$`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	grid := [][]any{
+		{"Position", "Company A"},
+		{"K10 Revenue", 100},
+		{"K20 Cost", 30},
+		{"K20-1 Material", 20},
+		{"K20-2 Services", 10},
+		{"EBIT", 70},
+	}
+	tests := []struct {
+		name  string
+		defs  []ConfigDefinition
+		signs []SignOverride
+		want  string // EBIT definition, after signs
+		sign  map[string]int
+	}{
+		{name: "definition by custom codes",
+			defs: []ConfigDefinition{{Name: "EBIT", Components: []ConfigComponent{{Sign: 1, Ref: "K10"}, {Sign: -1, Ref: "K20"}}}},
+			want: "EBIT = [K10] - [K20] (config)"},
+		{name: "codes match case-insensitively and with a trailing dot",
+			defs: []ConfigDefinition{{Name: "EBIT", Components: []ConfigComponent{{Sign: 1, Ref: "k10."}, {Sign: -1, Ref: " K20 "}}}},
+			want: "EBIT = [K10] - [K20] (config)"},
+		{name: "sign override by custom code, child exempted by the code as written",
+			defs:  []ConfigDefinition{{Name: "EBIT", Components: []ConfigComponent{{Sign: 1, Ref: "K10"}, {Sign: 1, Ref: "K20"}}}},
+			signs: []SignOverride{{Ref: "K20", Sign: -1}, {Ref: "K20-2", Sign: 1}},
+			want:  "EBIT = [K10] - [K20] (config)", // sheet +K20 × node sign -1
+			sign:  map[string]int{"K10": 1, "K20": -1, "K20.1": -1, "K20.2": 1}},
+		{name: "normalised code of a level-2 position",
+			signs: []SignOverride{{Ref: "K20.1", Sign: -1}},
+			sign:  map[string]int{"K20": 1, "K20.1": -1, "K20.2": 1}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			sh, l := loadGridWith(t, grid, layout.Overrides{Codes: func(label string) (bool, bool) {
+				_, text, ok := codes.Parse(label)
+				return ok && text == "", ok && text != ""
+			}})
+			opts := DefaultOptions()
+			opts.Codes, opts.CalcDefinitions, opts.Signs = codes, tt.defs, tt.signs
+			tree, err := Build(sh, l, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tt.want != "" {
+				if d := defs(tree); len(d) != 1 || d[0] != tt.want {
+					t.Errorf("definitions = %v, want %q", d, tt.want)
+				}
+			}
+			for code, want := range tt.sign {
+				for _, n := range tree.Nodes {
+					if n.Code == code && n.Sign != want {
+						t.Errorf("sign of %s = %d, want %d", code, n.Sign, want)
+					}
+				}
+			}
+			for _, w := range tree.Warnings {
+				if strings.Contains(w.Message, "no position") || strings.Contains(w.Message, "no level-1 row") {
+					t.Errorf("unresolved reference: %s", w.Message)
+				}
+			}
+		})
+	}
+}

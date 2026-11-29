@@ -310,7 +310,7 @@ func TestFromDetectedRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := FromDetected(sh, l, tree)
+	c := FromDetected(nil, sh, l, tree)
 	data, err := c.Marshal("test\nsecond line")
 	if err != nil {
 		t.Fatal(err)
