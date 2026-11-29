@@ -56,6 +56,9 @@ func runInspect(cmd *cobra.Command, o *inspectOptions) error {
 		if err != nil {
 			return err
 		}
+		if _, err := config.Parse(data); err != nil { // never write a config that would be refused
+			return fmt.Errorf("inspect --write-config: the detected config does not pass its own check: %w", err)
+		}
 		if err := writer.WriteFileAtomic(o.writeConfig, func(w io.Writer) error { _, err := w.Write(data); return err }); err != nil {
 			return fmt.Errorf("inspect --write-config: %w", err)
 		}

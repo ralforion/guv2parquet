@@ -1,4 +1,10 @@
+# yaml-language-server: $schema=guv2parquet.schema.json
 # guv2parquet — example layout config (PLAN §4.1)
+#
+# The first line connects editors (VS Code + Red Hat YAML, JetBrains) to the
+# config's JSON Schema next to this file: completion, hover docs, problems
+# while typing. guv2parquet runs the same check before it uses a config;
+# alone: guv2parquet config check configs/example-layout.yaml
 #
 # The config is optional: without it everything is auto-detected. Every key
 # here is optional, too — what is set overrides detection, the rest is

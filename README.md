@@ -6,7 +6,7 @@ Every position × value column becomes one row with its full path (`lvl1`..`lvl4
 
 ## Install
 
-Static binaries for Linux, macOS (amd64/arm64) and Windows (amd64) are attached to each [GitHub release](https://github.com/ralforion/guv2parquet/releases); each archive also holds this README, `configs/example-layout.yaml` and `scripts/duckdb-check.sql`.
+Static binaries for Linux, macOS (amd64/arm64) and Windows (amd64) are attached to each [GitHub release](https://github.com/ralforion/guv2parquet/releases); each archive also holds this README, `configs/example-layout.yaml`, the config schema `configs/guv2parquet.schema.json` and `scripts/duckdb-check.sql`.
 
 ```bash
 gh release download v0.1.0 -R ralforion/guv2parquet -p '*darwin_arm64.tar.gz'   # or linux_amd64, windows_amd64.zip, …
@@ -51,6 +51,8 @@ wrote out/report.csv (validation report, 1 findings)
 | `convert` | `--in` (req., file or glob), `--out` (req.), `--config`, `--sheet`, `--period YYYY-MM-DD`, `--scenario` (default `ACT`), `--csv`, `--report`, `--strict`, `--merge` | Full pipeline; writes Parquet (Snappy, written atomically), optionally the records as CSV and the validation report |
 | `inspect` | `--in` (req.), `--config`, `--sheet`, `--rows N` (default 20, 0 = all), `--write-config` | Prints layout, value columns, first data rows, hierarchy, the decision for every unnumbered row, calc-total definitions and warnings; `--write-config` freezes the detection as YAML |
 | `validate` | `--in` (req., file or glob), `--config`, `--sheet`, `--report`, `--strict` | Same pipeline and checks, writes nothing but the report |
+| `config check FILE…` | | Checks config files against the schema and the config rules, without a workbook; exit code 1 if any is invalid |
+| `config schema` | `--out` | Prints (or writes) the JSON Schema of the config, for editors |
 
 **Batch:** `--in "input/*.xlsx"` converts every match (sorted; Excel lock files `~$…` are skipped) with one config and one `load_ts`: one Parquet per input into the `--out` directory (`--csv` likewise), or with `--merge` all records into the one `--out` file (`source_file` tells them apart). `--report` is then a directory with one `<input>.report.csv` each. Without `--merge` a broken file does not stop the others (exit code 1 at the end, the failed files listed); with `--merge` any failure — or a `--strict` error — writes nothing. A single `--in` file with an existing directory as `--out` writes `<dir>/<input>.parquet`.
 
@@ -234,6 +236,26 @@ manual_detection: {fill_colors: ["FFFF00", "FFC000"], hardcoded_in_formula_rows:
 validation: {tolerance: "0.5", net_zero_regex: '(?i)umlage|allocation'}
 ```
 
+**Every config is checked before it is used** — by `convert`, `inspect` and `validate` before anything is read, and by `guv2parquet config check configs/*.yaml` on its own. The check runs the config's [JSON Schema](configs/guv2parquet.schema.json) (generated from the Go config structs, so it always matches the code) and then the rules across keys (`sheet` vs `sheet_index`, `last_row` before `first_row`, regex syntax, …). It reports every problem at once, with its line:
+
+```
+$ guv2parquet config check configs/guv.yaml
+FAIL configs/guv.yaml: invalid config: 2 problems:
+  line 22: data.frist_row: unknown key (did you mean first_row?)
+  line 51: hierarchy.unnumbered: "calc_totl" is not one of calc_total, skip, warn+skip, error
+```
+
+**Editor support:** with YAML language support (VS Code + Red Hat YAML, JetBrains IDEs) a config gets completion, hover docs and the same problems while typing. Put the schema next to the configs and name it in the first line:
+
+```bash
+guv2parquet config schema --out configs/guv2parquet.schema.json    # also in every release archive
+```
+```yaml
+# yaml-language-server: $schema=guv2parquet.schema.json
+```
+
+(or map it once in VS Code settings: `"yaml.schemas": {"./configs/guv2parquet.schema.json": "configs/*.yaml"}`). Text keys accept numbers, since YAML reads `1000` or `+1` as numbers — `header: 1000` and `EBIT: [+1, -4]` are fine; values that must be text (colours like `000000`, currency codes) need quotes, and the check says so.
+
 ## Development
 
 ```
@@ -251,6 +273,7 @@ testdata/             reference workbook + golden files
 
 - Tests are table-driven next to the code; workbooks for edge cases are generated in Go with excelize — no real customer data is committed.
 - **Smoke test with real files:** put workbooks into the gitignored `testdata/private/` (subfolders allowed; an optional `<name>.yaml` next to a workbook is used as its config) or point `GUV2PARQUET_PRIVATE_DIR` at a folder. `go test ./cmd/guv2parquet -run Private -v` then converts each one, reads the output back and runs `scripts/duckdb-check.sql` on it; validation findings are logged as counts only, file names and contents stay out of passing output. A guard test fails if git ever tracks anything below `testdata/private/`.
-- Golden files (`testdata/golden/GuV_Beispiel.csv`, `cmd/guv2parquet/testdata/*.golden`): refresh with `UPDATE_GOLDEN=1 go test ./...`.
+- Golden files (`testdata/golden/GuV_Beispiel.csv`, `cmd/guv2parquet/testdata/*.golden`, `configs/guv2parquet.schema.json`): refresh with `UPDATE_GOLDEN=1 go test ./...`. A new config key needs a description in `internal/config/schema.go` (`fields`), or the schema build fails.
+- The config schema is checked with an independent validator, too: `TestSchemaIndependentValidator` runs [check-jsonschema](https://github.com/python-jsonschema/check-jsonschema) (`pipx install check-jsonschema`) on the schema file and on valid and invalid configs, and must agree with guv2parquet's own check; it skips without the CLI unless `CHECK_JSONSCHEMA_REQUIRED=1` (set in CI).
 - An independent reader is handy for checks: `duckdb -c "select * from 'out/guv.parquet' limit 5"`.
 - **Release:** tag and push — `git tag -a v0.2.0 -m v0.2.0 && git push origin v0.2.0`. The `release` workflow runs the tests and [goreleaser](https://goreleaser.com) (`.goreleaser.yaml`, pinned v2.20.3) and publishes the archives plus `checksums.txt` as a GitHub release; tags like `v0.2.0-rc1` become pre-releases. `make release-check` validates the config, `make release-snapshot` builds all archives into `dist/` without publishing. `guv2parquet --version` shows version, commit and commit date.

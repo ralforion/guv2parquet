@@ -265,8 +265,13 @@ func Load(path string) (*Config, error) {
 	return c, nil
 }
 
-// Parse decodes YAML strictly (unknown keys are errors) and validates it.
+// Parse checks the YAML against the schema (CheckSchema: every problem with
+// its line), decodes it strictly and validates what the schema cannot
+// express (Validate).
 func Parse(data []byte) (*Config, error) {
+	if err := CheckSchema(data); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
 	var c Config
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
@@ -280,9 +285,9 @@ func Parse(data []byte) (*Config, error) {
 }
 
 var (
-	colRe      = regexp.MustCompile(`^[A-Za-z]{1,3}$`)
-	scenarioRe = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
-	hexRe      = regexp.MustCompile(`^#?[0-9A-Fa-f]{6}$`)
+	colRe      = regexp.MustCompile(colPattern)
+	scenarioRe = regexp.MustCompile(scenarioPattern)
+	hexRe      = regexp.MustCompile(colorPattern)
 )
 
 // Validate checks every set key; all problems are returned joined.
@@ -335,8 +340,8 @@ func (c *Config) Validate() error {
 	if c.Data.EmptyRowsEnd < 0 {
 		bad("data.empty_rows_end: must be >= 1")
 	}
-	oneOf("data.label.mode", c.Data.Label.Mode, "combined", "split")
-	oneOf("data.label.depth_from", c.Data.Label.DepthFrom, hierarchy.DepthFromCode, hierarchy.DepthFromIndent, hierarchy.DepthFromSpaces)
+	oneOf("data.label.mode", c.Data.Label.Mode, labelModes...)
+	oneOf("data.label.depth_from", c.Data.Label.DepthFrom, depthFroms...)
 	if c.depthMode() {
 		if c.Data.Label.CodeCol == "" || c.Header.EntityCodeRow == 0 {
 			bad("data.label.depth_from: %s needs data.label.code_col (the label column) and header.entity_code_row — without codes the layout cannot be detected", c.Data.Label.DepthFrom)
@@ -355,21 +360,20 @@ func (c *Config) Validate() error {
 			bad("data.value_cols: %v", err)
 		}
 	}
-	types := []string{string(layout.Entity), string(layout.Elimination), string(layout.Consolidated), string(layout.Sum)}
 	for _, t := range c.Columns.Types {
 		re("columns.types", &t.Pattern)
-		oneOf("columns.types["+t.Pattern+"]", t.Type, types...)
+		oneOf("columns.types["+t.Pattern+"]", t.Type, columnTypes...)
 	}
 	for _, e := range c.Columns.Expect {
 		if !colRe.MatchString(e.Col) {
 			bad("columns.expect: %q is no column letter", e.Col)
 		}
-		oneOf("columns.expect["+e.Col+"].type", e.Type, types...)
+		oneOf("columns.expect["+e.Col+"].type", e.Type, columnTypes...)
 	}
 	if c.Hierarchy.MaxLevels != 0 && c.Hierarchy.MaxLevels != hierarchy.MaxLevels {
 		bad("hierarchy.max_levels: only %d is supported", hierarchy.MaxLevels)
 	}
-	oneOf("hierarchy.unnumbered", c.Hierarchy.Unnumbered, "calc_total", "skip", "warn+skip", "error")
+	oneOf("hierarchy.unnumbered", c.Hierarchy.Unnumbered, unnumberedModes...)
 	if c.Hierarchy.CodeRegex != "" {
 		if _, err := hierarchy.NewCodePattern(c.Hierarchy.CodeRegex); err != nil {
 			bad("hierarchy.code_regex: %v", err)
@@ -377,11 +381,11 @@ func (c *Config) Validate() error {
 	}
 	re("hierarchy.skip_rows_regex", c.Hierarchy.SkipRowsRegex)
 	st := c.Hierarchy.SectionTotals
-	oneOf("hierarchy.section_totals.position", st.Position, "auto", "header", "footer")
-	oneOf("hierarchy.section_totals.style_only", st.StyleOnly, "accept", "warn", "ignore")
-	oneOf("hierarchy.section_totals.header_with_values", st.HeaderWithValues, "keep_header", "keep_footer", "error")
-	oneOf("hierarchy.section_totals.sort_order", st.SortOrder, "caption", "footer")
-	oneOf("hierarchy.section_totals.missing_values", st.MissingValues, "null", "sum_children")
+	oneOf("hierarchy.section_totals.position", st.Position, footerPositions...)
+	oneOf("hierarchy.section_totals.style_only", st.StyleOnly, styleOnlyModes...)
+	oneOf("hierarchy.section_totals.header_with_values", st.HeaderWithValues, headerWithValuesModes...)
+	oneOf("hierarchy.section_totals.sort_order", st.SortOrder, sortOrders...)
+	oneOf("hierarchy.section_totals.missing_values", st.MissingValues, missingValuesModes...)
 	re("hierarchy.section_totals.footer_regex", st.FooterRegex)
 	for _, d := range c.Hierarchy.CalcTotalDefinitions {
 		if len(d.Components) == 0 {
@@ -404,7 +408,7 @@ func (c *Config) Validate() error {
 	if c.Meta.Scenario != "" && !scenarioRe.MatchString(c.Meta.Scenario) {
 		bad("meta.scenario: %q (letters, digits, _ and - only)", c.Meta.Scenario)
 	}
-	oneOf("values.locale", c.Values.Locale, "de", "en")
+	oneOf("values.locale", c.Values.Locale, locales...)
 	for _, f := range c.ManualDetection.FillColors {
 		if !hexRe.MatchString(f) {
 			bad("manual_detection.fill_colors: %q is no RRGGBB colour", f)

@@ -1,0 +1,585 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "guv2parquet layout config",
+  "description": "Optional layout config of guv2parquet (design/PLAN.md §4.1). Every key is optional: what is set overrides auto-detection, the rest is detected. Unknown keys are errors.",
+  "type": [
+    "object",
+    "null"
+  ],
+  "properties": {
+    "columns": {
+      "description": "Selection and classification of the value columns.",
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "expect": {
+          "description": "Contract, written by inspect --write-config: a changed header (or type) fails the run.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "col": {
+                "description": "Column letter.",
+                "type": "string",
+                "pattern": "^[A-Za-z]{1,3}$"
+              },
+              "header": {
+                "description": "Expected header text.",
+                "type": [
+                  "string",
+                  "number"
+                ]
+              },
+              "type": {
+                "description": "Expected column type.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "entity",
+                  "elimination",
+                  "consolidated",
+                  "sum",
+                  null
+                ]
+              }
+            },
+            "required": [
+              "col",
+              "header"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "skip": {
+          "description": "Header texts of value columns to ignore, e.g. Kommentar.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": [
+              "string",
+              "number"
+            ]
+          }
+        },
+        "types": {
+          "description": "Header regex → column type, in order; the first match wins, before the built-in rules.",
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": {
+            "description": "Column type of the headers matching the regex key.",
+            "type": "string",
+            "enum": [
+              "entity",
+              "elimination",
+              "consolidated",
+              "sum"
+            ]
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "data": {
+      "description": "Data rows, label columns and value columns.",
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "empty_rows_end": {
+          "description": "With last_row: auto, this many empty rows end the data (default 3).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        },
+        "first_row": {
+          "description": "First data row.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        },
+        "label": {
+          "description": "Where position code and text are.",
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "code_col": {
+              "description": "Column of the position codes (combined mode: of the labels), e.g. A.",
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^[A-Za-z]{1,3}$"
+            },
+            "depth_from": {
+              "description": "Where the level comes from: code (default), or the Excel indent / leading spaces of the label for sheets without position numbers (needs code_col = label column and header.entity_code_row).",
+              "type": [
+                "string",
+                "null"
+              ],
+              "enum": [
+                "code",
+                "indent",
+                "spaces",
+                null
+              ]
+            },
+            "mode": {
+              "description": "split = code column + text column; combined = \"2.1 Text\" in one cell.",
+              "type": [
+                "string",
+                "null"
+              ],
+              "enum": [
+                "combined",
+                "split",
+                null
+              ]
+            },
+            "text_col": {
+              "description": "Column of the position texts in split mode, e.g. B.",
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^[A-Za-z]{1,3}$"
+            }
+          },
+          "additionalProperties": false
+        },
+        "last_row": {
+          "description": "Last data row, or auto: until empty_rows_end empty rows, a label matching last_row_marker, or the end of the sheet.",
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1
+            },
+            {
+              "type": "string",
+              "enum": [
+                "auto"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "last_row_marker": {
+          "description": "With last_row: auto, a label matching this regex ends the data (the row is excluded), e.g. (?i)^quelle.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "skip_hidden": {
+          "description": "Leave hidden rows and columns out.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "value_cols": {
+          "description": "Range of the value columns, e.g. C:H. Every column in it is a value column, minus columns.skip.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^\\s*[A-Za-z]{1,3}\\s*(:\\s*[A-Za-z]{1,3}\\s*)?$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "header": {
+      "description": "Rows of the value-column headers.",
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "entity_code_row": {
+          "description": "Row with the value-column headers, e.g. \"BU 1 Industrie (PC 1000)\".",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        },
+        "entity_name_row": {
+          "description": "Optional second header row with the entity names.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "hierarchy": {
+      "description": "Positions, calc totals, footer totals and \"davon\" rows.",
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "calc_total_definitions": {
+          "description": "Calc total → its components; decisive (calc_source = config). A component is a section code or calc-total name with sign, e.g. [\"+1\", \"-4\", \"+EBITDA\"].",
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": {
+            "description": "Components with sign, in order.",
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": [
+                "string",
+                "number"
+              ],
+              "pattern": "[^\\s+\\-−]"
+            }
+          }
+        },
+        "calc_totals": {
+          "description": "Names of unnumbered calc totals, e.g. EBITDA.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": [
+              "string",
+              "number"
+            ]
+          }
+        },
+        "code_regex": {
+          "description": "Custom code parser: the capture groups are the code segments, the last group (or one named text) is the text. The built-in parser already handles 1. / 1.1 / IV. / A.II / 2.1.a.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "grand_total": {
+          "description": "Name of the grand total row, e.g. Jahresergebnis.",
+          "type": [
+            "string",
+            "number",
+            "null"
+          ]
+        },
+        "max_levels": {
+          "description": "Number of levels (lvl1..lvl4); only 4 is supported.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "enum": [
+            4,
+            null
+          ]
+        },
+        "section_totals": {
+          "description": "Totals at the end of a section (footers).",
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "footer_regex": {
+              "description": "Footer label regex; a named group ref names the section. \"\" switches the text signal off.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "header_with_values": {
+              "description": "Caption and footer both have values: keep_header, keep_footer or error.",
+              "type": [
+                "string",
+                "null"
+              ],
+              "enum": [
+                "keep_header",
+                "keep_footer",
+                "error",
+                null
+              ]
+            },
+            "missing_values": {
+              "description": "Caption without values and a footer: null (with a warning) or sum_children (total_position = computed).",
+              "type": [
+                "string",
+                "null"
+              ],
+              "enum": [
+                "null",
+                "sum_children",
+                null
+              ]
+            },
+            "position": {
+              "description": "auto / footer = recognise footer totals; header = never.",
+              "type": [
+                "string",
+                "null"
+              ],
+              "enum": [
+                "auto",
+                "header",
+                "footer",
+                null
+              ]
+            },
+            "sort_order": {
+              "description": "sort_order of a section with footer: caption, or footer (the total below its children).",
+              "type": [
+                "string",
+                "null"
+              ],
+              "enum": [
+                "caption",
+                "footer",
+                null
+              ]
+            },
+            "style_only": {
+              "description": "Footer recognised by position / style only: accept, warn or ignore.",
+              "type": [
+                "string",
+                "null"
+              ],
+              "enum": [
+                "accept",
+                "warn",
+                "ignore",
+                null
+              ]
+            },
+            "use_formulas": {
+              "description": "SUM ranges / + references that cover one open section mark a footer.",
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "use_style": {
+              "description": "Bold, top border or double underline as supporting signal.",
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        "signs": {
+          "description": "Position (code or name) → -1 for expenses shown positive but subtracted: flips the position and everything below it; the closest override wins (1 exempts a part).",
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": {
+            "description": "-1 flips the sign, 1 keeps it (exempts a part below a flipped position).",
+            "type": "integer",
+            "enum": [
+              -1,
+              1
+            ]
+          }
+        },
+        "skip_rows_regex": {
+          "description": "Rows matching this regex (e.g. davon) are kept as record_type = thereof; \"\" switches it off.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "unnumbered": {
+          "description": "Other unnumbered rows: calc_total (with a warning), skip / warn+skip, or error.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "calc_total",
+            "skip",
+            "warn+skip",
+            "error",
+            null
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "manual_detection": {
+      "description": "Detection of manual corrections (is_manual).",
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "comments": {
+          "description": "A cell comment / note marks the cell as manual.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "fill_colors": {
+          "description": "RRGGBB fill colours that mark manual cells.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string",
+            "pattern": "^#?[0-9A-Fa-f]{6}$"
+          }
+        },
+        "hardcoded_in_formula_rows": {
+          "description": "A constant among formula cells of the same row is manual.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "meta": {
+      "description": "Metadata columns.",
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "currency": {
+          "description": "Currency code, e.g. EUR.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "period": {
+          "description": "Reporting period date, YYYY-MM-DD. --period wins.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "scenario": {
+          "description": "Scenario, e.g. ACT, PLAN, FC. --scenario wins.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[A-Za-z0-9_-]+$"
+        },
+        "unit_factor": {
+          "description": "Values are stored as displayed; 1000 for TEUR.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "maximum": 2147483647
+        }
+      },
+      "additionalProperties": false
+    },
+    "sheet": {
+      "description": "Sheet to read, by name. --sheet wins; excludes sheet_index.",
+      "type": [
+        "string",
+        "number",
+        "null"
+      ]
+    },
+    "sheet_index": {
+      "description": "Sheet to read, 0-based. Excludes sheet.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "validation": {
+      "description": "Parameters of the validation checks.",
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "net_zero_regex": {
+          "description": "Allocations matching this regex must net to 0 in the group; \"\" switches the check off.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tolerance": {
+          "description": "Allowed deviation of the rollup / column-total / calc-total checks, in the displayed unit.",
+          "type": [
+            "string",
+            "number",
+            "null"
+          ],
+          "pattern": "^\\s*\\+?(\\d+\\.?\\d*|\\.\\d+)([eE][+-]?\\d+)?\\s*$",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "values": {
+      "description": "Numbers stored as text.",
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "dash_as_zero": {
+          "description": "\"-\" / \"–\" → 0 instead of NULL.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "locale": {
+          "description": "de: \"1.234\" = 1234; en: \"1,234\" = 1234.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "de",
+            "en",
+            null
+          ]
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

@@ -27,6 +27,10 @@ jobs:
           unzip -q "$RUNNER_TEMP/duckdb.zip" -d "$HOME/.local/bin"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           "$HOME/.local/bin/duckdb" --version
+      - name: install check-jsonschema (independent JSON Schema validator)
+        run: |
+          pipx install check-jsonschema==0.39.0
+          check-jsonschema --version
       - name: build
         run: go build ./...
       - name: vet
@@ -34,6 +38,7 @@ jobs:
       - name: test
         env:
           DUCKDB_REQUIRED: "1" # the DuckDB reader test must run, not skip
+          CHECK_JSONSCHEMA_REQUIRED: "1" # so must the independent schema check
         run: go test ./...
       - name: golangci-lint
         run: go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 run ./...
@@ -48,3 +53,4 @@ jobs:
           CGO_ENABLED=0 go build -o bin/guv2parquet ./cmd/guv2parquet
           ./bin/guv2parquet convert --in testdata/GuV_Beispiel.xlsx --out out/guv.parquet --period 2026-10-31 --strict
           make check-parquet FILE=out/guv.parquet
+          ./bin/guv2parquet config check configs/*.yaml

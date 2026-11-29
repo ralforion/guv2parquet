@@ -34,6 +34,7 @@ archives:
     files:
       - README.md
       - configs/example-layout.yaml
+      - configs/guv2parquet.schema.json
       - scripts/duckdb-check.sql
 
 checksum:

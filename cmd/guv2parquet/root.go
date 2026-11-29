@@ -66,7 +66,7 @@ func newRootCmd() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
-	root.AddCommand(newConvertCmd(), newInspectCmd(), newValidateCmd())
+	root.AddCommand(newConvertCmd(), newInspectCmd(), newValidateCmd(), newConfigCmd())
 	return root
 }
 

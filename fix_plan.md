@@ -54,9 +54,10 @@ Ordered task list for the Ralph loop. One item per iteration. `[ ]` open, `[x]` 
 - [x] Per-node `sign` override in the config (PLAN §6 "sign conventions", §9.5): expenses shown positive but subtracted
 - [x] Batch (PLAN §7): `--in` glob, one Parquet per file, or `--merge` into one file
 - [x] Real-file smoke test (PLAN §11): `go test` converts and validates every workbook in the gitignored `testdata/private/` when present (skipped otherwise); never commits or prints customer data
+- [x] Config JSON Schema (PLAN §4.1, M7): generated from the config structs without a new library, `configs/guv2parquet.schema.json` for editors, every config checked against it before use (all problems with line, typo suggestions); `config check`, `config schema`
 
 ## Open questions
-- JSON Schema for the config (PLAN §4.1 mentions `github.com/invopop/jsonschema`, M7): adding that library needs your OK — or skip it?
+Decided 2026-11-29: JSON Schema for the config — yes, without a new library (generated from the structs, checked before every use; PLAN §4.1).
 Decided 2026-11-29: release via goreleaser + tag `v0.1.0` — yes (`.goreleaser.yaml`, `.github/workflows/release.yml`, `--version`).
 Decided 2026-11-28 (see PLAN §9): value DECIMAL(38,4) · "davon" rows kept as `record_type = thereof` · Roman/letter codes supported · one sheet per run.
 
