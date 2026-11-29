@@ -81,6 +81,10 @@ Ordered task list for the Ralph loop. One item per iteration. `[ ]` open, `[x]` 
 - [x] S2 Hierarchy heuristics read dashes as the output does (`hierarchy.Amounts`: locale + dash_as_zero); a labelled row of dashes is a data row in layout detection
 - [x] S3 Configured definition targets resolve against the whole tree when typing components (`refIsConfigured`); footer text codes likewise (`findSection`)
 
+## Fourth review 2026-11-29 (at 55f8cf8)
+- [x] U1 `resolvePath` walks on past missing components (to be created as plain directories), so a later ".." back into existing directories still resolves their symlinks
+- [x] U2 Windows: paths made absolute with GetFullPathName (`absPath`: root-relative `\x`, drive-relative `C:x`, lexical `..` as Win32 does); `TestWindowsPaths` + a windows-latest CI job
+
 ## Open questions
 Decided 2026-11-29: JSON Schema for the config — yes, without a new library (generated from the structs, checked before every use; PLAN §4.1).
 Decided 2026-11-29: release via goreleaser + tag `v0.1.0` — yes (`.goreleaser.yaml`, `.github/workflows/release.yml`, `--version`).

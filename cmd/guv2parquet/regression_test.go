@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -551,6 +552,9 @@ func TestRegressionFooterRangeWithUnlabelledAmount(t *testing.T) {
 // cleaning it lexically first let base/link/../x and other/x (link →
 // other/sub) pass as different files.
 func TestRegressionSymlinkDotDot(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip(`POSIX ".." semantics; Windows normalises ".." lexically (TestWindowsPaths)`)
+	}
 	dir := t.TempDir()
 	base, other := filepath.Join(dir, "base"), filepath.Join(dir, "other")
 	if err := os.MkdirAll(base, 0o755); err != nil {
@@ -644,5 +648,35 @@ func TestRegressionConfiguredComponentCase(t *testing.T) {
 	}
 	if got := strings.Join(comps, ", "); got != "section A" {
 		t.Errorf("components = %q, want section A\n%s", got, render(recs))
+	}
+}
+
+// Fourth review at 55f8cf8.
+
+// T1: after a missing component the walk goes on — writing --report creates
+// base/new, after which base/new/../link/x is other/x (link → other): the
+// collision must be found before anything is written.
+func TestRegressionSymlinkAfterMissingDir(t *testing.T) {
+	dir := t.TempDir()
+	base, other := filepath.Join(dir, "base"), filepath.Join(dir, "other")
+	for _, d := range []string{base, other} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(other, filepath.Join(base, "link")); err != nil {
+		t.Skip("no symlinks:", err)
+	}
+	sep := string(filepath.Separator)
+	out := base + sep + "new" + sep + ".." + sep + "link" + sep + "result.parquet"
+	csv := filepath.Join(other, "result.parquet")
+	_, _, err := runCLI(t, "convert", "--in", refWorkbook, "--report", filepath.Join(base, "new", "report.csv"), "--out", out, "--csv", csv)
+	if err == nil || !strings.Contains(err.Error(), "are the same file") {
+		t.Fatalf("err = %v", err)
+	}
+	for _, p := range []string{csv, filepath.Join(base, "new")} {
+		if _, err := os.Stat(p); !os.IsNotExist(err) {
+			t.Errorf("%s was written", p)
+		}
 	}
 }

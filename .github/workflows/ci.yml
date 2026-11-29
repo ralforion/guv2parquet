@@ -54,3 +54,17 @@ jobs:
           ./bin/guv2parquet convert --in testdata/GuV_Beispiel.xlsx --out out/guv.parquet --period 2026-10-31 --strict
           make check-parquet FILE=out/guv.parquet
           ./bin/guv2parquet config check configs/*.yaml
+
+  # Windows path semantics (root-/drive-relative paths, lexical "..", symlinks)
+  # and the CLI end to end; the binaries are released for windows/amd64.
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-go@v7.0.0
+        with:
+          go-version-file: go.mod
+      - name: build
+        run: go build ./...
+      - name: path handling and conversion tests
+        run: go test ./cmd/guv2parquet -run "WindowsPaths|ResolvePath|Regression|Batch|ConvertSingle|ConfigCheck"

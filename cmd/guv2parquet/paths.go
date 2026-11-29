@@ -60,22 +60,18 @@ func outName(dir, name, ext string) string {
 
 // resolvePath is the path the OS would write to: absolute, every existing
 // symlink resolved. It walks the path component by component, as the OS
-// does, so ".." climbs from where a symlink points (base/link/.. is the
-// parent of link's target, not base — filepath.Abs/Clean would cancel the
-// two lexically first). From the first component that does not exist yet,
-// the rest is joined lexically: it will be created as plain directories.
+// does: on POSIX ".." climbs from where a symlink points (base/link/.. is the
+// parent of link's target — filepath.Abs/Clean would cancel the two
+// lexically first). A component that does not exist yet will be created as a
+// plain directory (or is the file itself); the walk goes on past it, since a
+// later ".." may return into existing directories and their symlinks
+// (base/new/../link/x once base/new exists).
 func resolvePath(p string) string {
-	if !filepath.IsAbs(p) {
-		wd, err := os.Getwd()
-		if err != nil {
-			return filepath.Clean(p)
-		}
-		p = wd + string(filepath.Separator) + p // no Join: it would clean ".." away
-	}
+	p = absPath(p)
 	vol := filepath.VolumeName(p)
 	parts := strings.Split(filepath.ToSlash(p[len(vol):]), "/")
 	cur := vol + string(filepath.Separator)
-	for i, part := range parts {
+	for _, part := range parts {
 		switch part {
 		case "", ".":
 			continue
@@ -84,11 +80,7 @@ func resolvePath(p string) string {
 			continue
 		}
 		next := filepath.Join(cur, part)
-		fi, err := os.Lstat(next)
-		if err != nil { // not there yet
-			return filepath.Join(append([]string{next}, parts[i+1:]...)...)
-		}
-		if fi.Mode()&os.ModeSymlink != 0 {
+		if fi, err := os.Lstat(next); err == nil && fi.Mode()&os.ModeSymlink != 0 {
 			if target, err := filepath.EvalSymlinks(next); err == nil {
 				next = target
 			}
@@ -96,6 +88,30 @@ func resolvePath(p string) string {
 		cur = next
 	}
 	return cur
+}
+
+// absPath makes p absolute the way the OS reads it. POSIX: relative to the
+// working directory, with ".." kept for resolvePath's walk (no Join, which
+// would clean it away). Windows: GetFullPathName (filepath.Abs), which also
+// handles root-relative ("\exports\x": the current drive's root) and
+// drive-relative ("C:x": that drive's working directory) paths and collapses
+// ".." lexically — exactly what Win32 path normalisation does before the
+// file system sees the path, so there no symlink is crossed by "..".
+func absPath(p string) string {
+	if runtime.GOOS == "windows" {
+		if a, err := filepath.Abs(p); err == nil {
+			return a
+		}
+		return filepath.Clean(p)
+	}
+	if filepath.IsAbs(p) {
+		return p
+	}
+	wd, err := os.Getwd()
+	if err != nil {
+		return filepath.Clean(p)
+	}
+	return wd + string(filepath.Separator) + p
 }
 
 // namedPath is a file a command reads or writes, with the flag that names it.
