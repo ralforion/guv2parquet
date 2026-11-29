@@ -58,27 +58,44 @@ func outName(dir, name, ext string) string {
 	return filepath.Join(dir, filepath.FromSlash(strings.TrimSuffix(name, path.Ext(name))+ext))
 }
 
-// resolvePath is the absolute path with every symlink resolved — also for a
-// file that does not exist yet: its longest existing ancestor is resolved
-// and the rest appended, so real/out.parquet and link/out.parquet (link →
-// real) compare equal before either is written.
+// resolvePath is the path the OS would write to: absolute, every existing
+// symlink resolved. It walks the path component by component, as the OS
+// does, so ".." climbs from where a symlink points (base/link/.. is the
+// parent of link's target, not base — filepath.Abs/Clean would cancel the
+// two lexically first). From the first component that does not exist yet,
+// the rest is joined lexically: it will be created as plain directories.
 func resolvePath(p string) string {
-	abs, err := filepath.Abs(p)
-	if err != nil {
-		abs = filepath.Clean(p)
-	}
-	rest := ""
-	for dir := abs; ; {
-		if resolved, err := filepath.EvalSymlinks(dir); err == nil {
-			return filepath.Join(resolved, rest)
+	if !filepath.IsAbs(p) {
+		wd, err := os.Getwd()
+		if err != nil {
+			return filepath.Clean(p)
 		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			return abs
-		}
-		rest = filepath.Join(filepath.Base(dir), rest)
-		dir = parent
+		p = wd + string(filepath.Separator) + p // no Join: it would clean ".." away
 	}
+	vol := filepath.VolumeName(p)
+	parts := strings.Split(filepath.ToSlash(p[len(vol):]), "/")
+	cur := vol + string(filepath.Separator)
+	for i, part := range parts {
+		switch part {
+		case "", ".":
+			continue
+		case "..":
+			cur = filepath.Dir(cur) // cur is resolved: its parent is the physical one
+			continue
+		}
+		next := filepath.Join(cur, part)
+		fi, err := os.Lstat(next)
+		if err != nil { // not there yet
+			return filepath.Join(append([]string{next}, parts[i+1:]...)...)
+		}
+		if fi.Mode()&os.ModeSymlink != 0 {
+			if target, err := filepath.EvalSymlinks(next); err == nil {
+				next = target
+			}
+		}
+		cur = next
+	}
+	return cur
 }
 
 // namedPath is a file a command reads or writes, with the flag that names it.

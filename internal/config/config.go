@@ -549,8 +549,12 @@ func (c *Config) HierarchyOptions() (hierarchy.Options, error) {
 	if h.CalcTotals != nil {
 		o.CalcTotals = []string(h.CalcTotals)
 	}
+	// the hierarchy heuristics read amounts exactly as the output does
 	if c.Values.Locale != "" {
-		o.Locale = c.Values.Locale // amounts as text read the same in the hierarchy heuristics as in the output
+		o.Amounts.Locale = c.Values.Locale
+	}
+	if c.Values.DashAsZero != nil {
+		o.Amounts.DashAsZero = *c.Values.DashAsZero
 	}
 	if h.GrandTotal != nil {
 		o.GrandTotal = *h.GrandTotal

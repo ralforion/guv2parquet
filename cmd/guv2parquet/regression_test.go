@@ -544,3 +544,105 @@ func TestRegressionFooterRangeWithUnlabelledAmount(t *testing.T) {
 		t.Errorf("Operating result is gone:\n%s\n%s", render(recs), log)
 	}
 }
+
+// Third review at ae3f032.
+
+// S1: ".." after a symlink climbs from the link's target, as the OS does —
+// cleaning it lexically first let base/link/../x and other/x (link →
+// other/sub) pass as different files.
+func TestRegressionSymlinkDotDot(t *testing.T) {
+	dir := t.TempDir()
+	base, other := filepath.Join(dir, "base"), filepath.Join(dir, "other")
+	if err := os.MkdirAll(base, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(other, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(other, "sub"), filepath.Join(base, "link")); err != nil {
+		t.Skip("no symlinks:", err)
+	}
+	sep := string(filepath.Separator)
+	out := base + sep + "link" + sep + ".." + sep + "result.parquet" // = other/result.parquet
+	csv := filepath.Join(other, "result.parquet")
+	_, _, err := runCLI(t, "convert", "--in", refWorkbook, "--out", out, "--csv", csv)
+	if err == nil || !strings.Contains(err.Error(), "are the same file") {
+		t.Fatalf("err = %v", err)
+	}
+	if _, err := os.Stat(csv); !os.IsNotExist(err) {
+		t.Errorf("%s was written", csv)
+	}
+	// and no false alarm: base/link/../x is not base/x
+	if _, stderr, err := runCLI(t, "convert", "--in", refWorkbook, "--out", out, "--csv", filepath.Join(base, "result.csv")); err != nil {
+		t.Errorf("distinct files refused: %v\n%s", err, stderr)
+	}
+}
+
+// S2: with dash_as_zero a "-" is 0 for the hierarchy, as in the output — the
+// row "Operating result" shown as "-" became a footer of Revenue and was gone.
+// A final row of dashes is a position, too (also without dash_as_zero).
+func TestRegressionDashAmounts(t *testing.T) {
+	dashZero := "values: {dash_as_zero: true}\n"
+	tests := []struct {
+		name          string
+		numeric, dash [][]any
+		cfg           string
+	}{
+		{name: "dash_as_zero: footer value check", cfg: dashZero,
+			numeric: [][]any{{"Position", "Company A"}, {"1. Revenue", 100}, {"1.1 Part", 100}, {"Operating result", 0}, {"2. Cost", -100}},
+			dash:    [][]any{{"Position", "Company A"}, {"1. Revenue", 100}, {"1.1 Part", 100}, {"Operating result", "-"}, {"2. Cost", -100}}},
+		// column B alone is ambiguous (+1, +1+2, +1-2 all give 10); only A's
+		// total "-" = 0 leaves +1+2 — if the search can read it
+		{name: "dash_as_zero: value search target", cfg: dashZero,
+			numeric: [][]any{{"Position", "A", "B"}, {"1. Revenue", 50, 10}, {"2. Cost", -50, 0}, {"EBITDA", 0, 10}},
+			dash:    [][]any{{"Position", "A", "B"}, {"1. Revenue", 50, 10}, {"2. Cost", -50, 0}, {"EBITDA", "–", 10}}},
+		{name: "dash_as_zero: final row of dashes", cfg: dashZero,
+			numeric: [][]any{{"Position", "A"}, {"1. Revenue", 100}, {"2. Cost", -100}, {"EBIT", 0}},
+			dash:    [][]any{{"Position", "A"}, {"1. Revenue", 100}, {"2. Cost", -100}, {"EBIT", "-"}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := writeFile(t, "c.yaml", tt.cfg)
+			numeric, _, err := convertStrict(t, writeWorkbook(t, tt.numeric), cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			dash, log, err := convertStrict(t, writeWorkbook(t, tt.dash), cfg)
+			if err != nil {
+				t.Fatalf("%v\n%s", err, log)
+			}
+			if render(numeric) != render(dash) {
+				t.Errorf("dashes change the result:\nnumeric:\n%s\ndash:\n%s\n%s", render(numeric), render(dash), log)
+			}
+		})
+	}
+	t.Run("final row of dashes without dash_as_zero", func(t *testing.T) {
+		recs, log, err := convertStrict(t, writeWorkbook(t, [][]any{{"Position", "A"}, {"1. Revenue", 100}, {"2. Cost", -100}, {"EBIT", "-"}}), "")
+		if err != nil {
+			t.Fatalf("%v\n%s", err, log)
+		}
+		if !strings.Contains(render(recs), "value|EBIT|calc_total|A|NULL") {
+			t.Errorf("EBIT is gone:\n%s", render(recs))
+		}
+	})
+}
+
+// S3: a configured definition target resolves against the whole tree when
+// typing components — "a." must not make section "A." a calc total.
+func TestRegressionConfiguredComponentCase(t *testing.T) {
+	in := writeWorkbook(t, [][]any{{"Position", "Company A"}, {"A. Base", 100}, {"a. Subtotal", 100}})
+	cfg := writeFile(t, "c.yaml", "hierarchy:\n  calc_total_definitions:\n    'a.': ['+A.']\n")
+	recs, log, err := convertStrict(t, in, cfg)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, log)
+	}
+	var comps []string
+	for _, r := range recs {
+		if r.RecordType == model.RecordCalcComponent {
+			comps = append(comps, *r.CompType+" "+*r.CompCode)
+		}
+	}
+	if got := strings.Join(comps, ", "); got != "section A" {
+		t.Errorf("components = %q, want section A\n%s", got, render(recs))
+	}
+}

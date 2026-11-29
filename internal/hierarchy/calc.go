@@ -293,7 +293,7 @@ func (t *Tree) applyConfigDefinitions(defs []ConfigDefinition) error {
 				continue
 			}
 			comp := Component{Seq: len(def.Components) + 1, Type: CompSection, Code: ref.Code, Sign: c.Sign, Node: ref}
-			if ref.Type == CalcTotal || refIsConfigured(defs, ref) {
+			if ref.Type == CalcTotal || refIsConfigured(defs, ref, t.Nodes) {
 				comp.Type, comp.Code = CompCalcTotal, ref.Label
 			}
 			def.Components = append(def.Components, comp)
@@ -309,10 +309,12 @@ func (t *Tree) applyConfigDefinitions(defs []ConfigDefinition) error {
 	return errors.Join(errs...)
 }
 
-// refIsConfigured: the node becomes a calc total through a definition.
-func refIsConfigured(defs []ConfigDefinition, n *Node) bool {
+// refIsConfigured: the node becomes a calc total through a definition. The
+// definition's name resolves against the whole tree, as applyConfigDefinitions
+// does — against n alone, "a." would fall back to n = "A." ignoring case.
+func refIsConfigured(defs []ConfigDefinition, n *Node, nodes []*Node) bool {
 	for _, d := range defs {
-		if x, _ := level1([]*Node{n}, d.Name); x == n {
+		if x, err := level1(nodes, d.Name); err == nil && x == n {
 			return true
 		}
 	}

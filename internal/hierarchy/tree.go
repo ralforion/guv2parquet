@@ -50,7 +50,7 @@ type Options struct {
 	DepthFrom   string             // "" / "code" (default), "indent" or "spaces" (config data.label.depth_from)
 	Signs       []SignOverride     // sign overrides (config hierarchy.signs)
 	Footer      FooterOptions      // totals at the end of a section (PLAN §4.3)
-	Locale      string             // "de" (default) / "en": amounts stored as text, as values.locale
+	Amounts     Amounts            // how the value heuristics read amounts (values.locale, values.dash_as_zero)
 	ValueSearch ValueSearchOptions // calc-total definitions from values (PLAN §4.5 step 3)
 	// CalcDefinitions are configured calc-total definitions (config
 	// hierarchy.calc_total_definitions); they win over formulas and value search.
@@ -79,7 +79,7 @@ func DefaultOptions() Options {
 		Thereof:     regexp.MustCompile(DefaultThereofPattern),
 		Footer:      DefaultFooterOptions(),
 		ValueSearch: DefaultValueSearchOptions(),
-		Locale:      "de",
+		Amounts:     Amounts{Locale: "de"},
 	}
 }
 
@@ -207,7 +207,7 @@ func Build(sh *excel.Sheet, l *layout.Layout, opts Options) (*Tree, error) {
 		return nil, err
 	}
 	t.deriveCalcDefinitions()
-	t.searchCalcDefinitions(sh, l, opts.ValueSearch, opts.Locale)
+	t.searchCalcDefinitions(sh, l, opts.ValueSearch, opts.Amounts)
 	if err := t.applySigns(opts.Signs); err != nil {
 		return nil, err
 	}

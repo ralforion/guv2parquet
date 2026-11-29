@@ -76,6 +76,11 @@ Ordered task list for the Ralph loop. One item per iteration. `[ ]` open, `[x]` 
 - [x] R5 Output collision check resolves symlinks in existing parent directories (`resolvePath`)
 - [x] R6 Footer formula evidence only skips verified-empty rows of a SUM range (sheet passed to the builder)
 
+## Third review 2026-11-29 (at ae3f032)
+- [x] S1 Output paths resolve symlinks component by component, before ".." applies (`resolvePath`): base/link/../x is the link target's parent
+- [x] S2 Hierarchy heuristics read dashes as the output does (`hierarchy.Amounts`: locale + dash_as_zero); a labelled row of dashes is a data row in layout detection
+- [x] S3 Configured definition targets resolve against the whole tree when typing components (`refIsConfigured`); footer text codes likewise (`findSection`)
+
 ## Open questions
 Decided 2026-11-29: JSON Schema for the config — yes, without a new library (generated from the structs, checked before every use; PLAN §4.1).
 Decided 2026-11-29: release via goreleaser + tag `v0.1.0` — yes (`.goreleaser.yaml`, `.github/workflows/release.yml`, `--version`).

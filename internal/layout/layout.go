@@ -316,11 +316,12 @@ func (l *Layout) detectHeader(s *excel.Sheet) error {
 	return nil
 }
 
-// rowHasValues reports whether the row holds a value cell (isValueCell) right
-// of the label columns.
+// rowHasValues reports whether the row holds a value cell (isValueCell) or a
+// dash placeholder ("-": an amount shown as none, NULL or 0 in the output)
+// right of the label columns — so a final total shown as "-" is no footnote.
 func (l *Layout) rowHasValues(s *excel.Sheet, row int) bool {
 	for col := l.labelCols() + 1; col <= s.MaxCol; col++ {
-		if isValueCell(s.Cell(row, col)) {
+		if c := s.Cell(row, col); isValueCell(c) || (c.Kind == excel.KindString && model.IsDash(c.Value)) {
 			return true
 		}
 	}
