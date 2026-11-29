@@ -1,0 +1,48 @@
+# goreleaser v2 — release binaries for a pushed tag (.github/workflows/release.yml).
+# Local dry run without publishing: make release-snapshot (output in dist/).
+version: 2
+
+project_name: guv2parquet
+
+before:
+  hooks:
+    - go mod tidy -diff # fail instead of releasing from an untidy go.mod/go.sum
+
+builds:
+  - id: guv2parquet
+    main: ./cmd/guv2parquet
+    binary: guv2parquet
+    env:
+      - CGO_ENABLED=0 # static binaries, same targets as the CI cross-compile
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X main.version={{ .Version }} -X main.commit={{ .ShortCommit }} -X main.date={{ .CommitDate }}
+    mod_timestamp: "{{ .CommitTimestamp }}" # reproducible: file times = commit time
+    goos: [linux, windows, darwin]
+    goarch: [amd64, arm64]
+    ignore:
+      - goos: windows
+        goarch: arm64
+
+archives:
+  - formats: [tar.gz]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    files:
+      - README.md
+      - configs/example-layout.yaml
+      - scripts/duckdb-check.sql
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  use: git
+  sort: asc
+
+release:
+  draft: false
+  prerelease: auto # v0.x.y-rc1 etc. are marked as pre-releases

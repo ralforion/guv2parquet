@@ -2,7 +2,7 @@ BIN     := bin/guv2parquet
 PKG     := ./cmd/guv2parquet
 GOFLAGS ?=
 
-.PHONY: all build test lint fmt tidy clean check-parquet
+.PHONY: all build test lint fmt tidy clean check-parquet release-check release-snapshot
 
 all: lint test build
 
@@ -30,6 +30,17 @@ FILE ?= out/guv.parquet
 check-parquet:
 	duckdb -bail -cmd "CREATE VIEW guv AS SELECT * FROM read_parquet('$(FILE)')" < scripts/duckdb-check.sql
 
+# Release (goreleaser, pinned like golangci-lint; a pushed tag v* publishes via
+# .github/workflows/release.yml). release-snapshot builds all archives into
+# dist/ without publishing anything.
+GORELEASER_VERSION ?= v2.20.3
+GORELEASER := go run github.com/goreleaser/goreleaser/v2@$(GORELEASER_VERSION)
+release-check:
+	$(GORELEASER) check
+
+release-snapshot:
+	$(GORELEASER) release --snapshot --clean
+
 fmt:
 	gofmt -w .
 
@@ -37,4 +48,4 @@ tidy:
 	go mod tidy
 
 clean:
-	rm -rf bin out
+	rm -rf bin out dist

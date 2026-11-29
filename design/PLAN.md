@@ -505,6 +505,8 @@ Optional: a Dremio view (VDS) per level for BI tools.
 | M6 | Manual detection | constants-vs-formulas, fill colours, comments | test sheet with seeded overrides is flagged correctly |
 | M7 | Polish & release | batch/glob, `--merge`, README, goreleaser binaries | tagged v0.1.0 |
 
+Implemented (M7 release): `.goreleaser.yaml` (v2, pinned v2.20.3) builds static binaries for linux/amd64, linux/arm64, darwin/amd64, darwin/arm64, windows/amd64 with `-trimpath`, commit-time file stamps and `-X main.version/commit/date`; archives (tar.gz, zip for Windows) include README, the example config and the DuckDB check script, plus `checksums.txt`. `.github/workflows/release.yml` runs on a pushed `v*` tag: tests, then `goreleaser release`. `guv2parquet --version` prints the ldflags values, falling back to Go's build info (`go install …@v0.1.0`, VCS stamp of `go build`).
+
 Estimate: M0–M4 is a working MVP (~2–3 days); M5–M7 another ~2–3 days.
 
 ---

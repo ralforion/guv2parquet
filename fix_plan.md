@@ -56,8 +56,8 @@ Ordered task list for the Ralph loop. One item per iteration. `[ ]` open, `[x]` 
 - [x] Real-file smoke test (PLAN §11): `go test` converts and validates every workbook in the gitignored `testdata/private/` when present (skipped otherwise); never commits or prints customer data
 
 ## Open questions
-- Release (PLAN M7: goreleaser binaries, tag `v0.1.0`): publishing a tag/release is your call — should I set up goreleaser and tag, or leave releases to you?
 - JSON Schema for the config (PLAN §4.1 mentions `github.com/invopop/jsonschema`, M7): adding that library needs your OK — or skip it?
+Decided 2026-11-29: release via goreleaser + tag `v0.1.0` — yes (`.goreleaser.yaml`, `.github/workflows/release.yml`, `--version`).
 Decided 2026-11-28 (see PLAN §9): value DECIMAL(38,4) · "davon" rows kept as `record_type = thereof` · Roman/letter codes supported · one sheet per run.
 
 RALPH_DONE

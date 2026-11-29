@@ -4,6 +4,17 @@ Go CLI that turns a hierarchical **GuV (P&L) Excel sheet** — one column per co
 
 Every position × value column becomes one row with its full path (`lvl1`..`lvl4`) and SQL `GROUPING()` flags, so Dremio can filter details, subtotals and calculated totals without knowing the sheet. The definitions of calculated totals (EBITDA = …) travel in the same file. Specification: [`design/PLAN.md`](design/PLAN.md).
 
+## Install
+
+Static binaries for Linux, macOS (amd64/arm64) and Windows (amd64) are attached to each [GitHub release](https://github.com/ralforion/guv2parquet/releases); each archive also holds this README, `configs/example-layout.yaml` and `scripts/duckdb-check.sql`.
+
+```bash
+gh release download v0.1.0 -R ralforion/guv2parquet -p '*darwin_arm64.tar.gz'   # or linux_amd64, windows_amd64.zip, …
+tar -xzf guv2parquet_0.1.0_darwin_arm64.tar.gz && ./guv2parquet --version
+```
+
+The repository is private: `gh` needs to be logged in; `go install github.com/ralforion/guv2parquet/cmd/guv2parquet@v0.1.0` works with `GOPRIVATE=github.com/ralforion/*` and git access. On macOS, a binary downloaded with a browser is quarantined by Gatekeeper — `xattr -d com.apple.quarantine guv2parquet` (`gh` downloads are not).
+
 ## Build
 
 Go ≥ 1.24, no CGO.
@@ -11,7 +22,7 @@ Go ≥ 1.24, no CGO.
 ```bash
 make build            # → bin/guv2parquet  (CGO_ENABLED=0, static)
 make test             # go test ./...
-make lint             # gofmt + go vet (golangci-lint: make lint GOLANGCI=1)
+make lint             # gofmt + go vet + golangci-lint (pinned; GOLANGCI=0 skips it)
 ```
 
 ## Quick start
@@ -242,3 +253,4 @@ testdata/             reference workbook + golden files
 - **Smoke test with real files:** put workbooks into the gitignored `testdata/private/` (subfolders allowed; an optional `<name>.yaml` next to a workbook is used as its config) or point `GUV2PARQUET_PRIVATE_DIR` at a folder. `go test ./cmd/guv2parquet -run Private -v` then converts each one, reads the output back and runs `scripts/duckdb-check.sql` on it; validation findings are logged as counts only, file names and contents stay out of passing output. A guard test fails if git ever tracks anything below `testdata/private/`.
 - Golden files (`testdata/golden/GuV_Beispiel.csv`, `cmd/guv2parquet/testdata/*.golden`): refresh with `UPDATE_GOLDEN=1 go test ./...`.
 - An independent reader is handy for checks: `duckdb -c "select * from 'out/guv.parquet' limit 5"`.
+- **Release:** tag and push — `git tag -a v0.2.0 -m v0.2.0 && git push origin v0.2.0`. The `release` workflow runs the tests and [goreleaser](https://goreleaser.com) (`.goreleaser.yaml`, pinned v2.20.3) and publishes the archives plus `checksums.txt` as a GitHub release; tags like `v0.2.0-rc1` become pre-releases. `make release-check` validates the config, `make release-snapshot` builds all archives into `dist/` without publishing. `guv2parquet --version` shows version, commit and commit date.

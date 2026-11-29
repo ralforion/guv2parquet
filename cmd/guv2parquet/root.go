@@ -62,6 +62,7 @@ func newRootCmd() *cobra.Command {
 	root := &cobra.Command{
 		Use:           "guv2parquet",
 		Short:         "Convert a hierarchical GuV Excel sheet into flat Parquet for Dremio",
+		Version:       versionString(),
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
