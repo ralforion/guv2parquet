@@ -50,6 +50,7 @@ type Options struct {
 	DepthFrom   string             // "" / "code" (default), "indent" or "spaces" (config data.label.depth_from)
 	Signs       []SignOverride     // sign overrides (config hierarchy.signs)
 	Footer      FooterOptions      // totals at the end of a section (PLAN §4.3)
+	Locale      string             // "de" (default) / "en": amounts stored as text, as values.locale
 	ValueSearch ValueSearchOptions // calc-total definitions from values (PLAN §4.5 step 3)
 	// CalcDefinitions are configured calc-total definitions (config
 	// hierarchy.calc_total_definitions); they win over formulas and value search.
@@ -78,6 +79,7 @@ func DefaultOptions() Options {
 		Thereof:     regexp.MustCompile(DefaultThereofPattern),
 		Footer:      DefaultFooterOptions(),
 		ValueSearch: DefaultValueSearchOptions(),
+		Locale:      "de",
 	}
 }
 
@@ -195,7 +197,7 @@ func Build(sh *excel.Sheet, l *layout.Layout, opts Options) (*Tree, error) {
 		}
 		rows = append(rows, row)
 	}
-	t, err := BuildRows(rows, opts)
+	t, err := buildRows(rows, opts, sh)
 	if err != nil {
 		return nil, err
 	}
@@ -205,7 +207,7 @@ func Build(sh *excel.Sheet, l *layout.Layout, opts Options) (*Tree, error) {
 		return nil, err
 	}
 	t.deriveCalcDefinitions()
-	t.searchCalcDefinitions(sh, l, opts.ValueSearch)
+	t.searchCalcDefinitions(sh, l, opts.ValueSearch, opts.Locale)
 	if err := t.applySigns(opts.Signs); err != nil {
 		return nil, err
 	}
@@ -224,10 +226,15 @@ var (
 
 // BuildRows builds the tree from labelled rows in sheet order (PLAN §4.2).
 // All errors are collected and returned joined.
-func BuildRows(rows []Row, opts Options) (*Tree, error) {
+func BuildRows(rows []Row, opts Options) (*Tree, error) { return buildRows(rows, opts, nil) }
+
+// buildRows is BuildRows with the sheet (nil without one): formula ranges
+// of footer candidates are checked for amounts in rows that are no input row.
+func buildRows(rows []Row, opts Options, sh *excel.Sheet) (*Tree, error) {
 	b := builder{
 		t:          &Tree{},
 		opts:       opts,
+		sheet:      sh,
 		byCode:     map[string]*Node{},
 		byLabel:    map[string]*Node{},
 		calcTotals: map[string]bool{},
@@ -289,6 +296,7 @@ type builder struct {
 	rowByNum   map[int]Row                // input rows by row number
 	depths     []int                      // code depth per input row; 0 = unnumbered
 	synth      map[int]Code               // depth mode: positional code per row; nil = codes from the sheet
+	sheet      *excel.Sheet               // nil = rows only (BuildRows)
 	errs       []error
 }
 

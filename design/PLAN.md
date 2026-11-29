@@ -157,7 +157,7 @@ Go ≥ 1.24, single static binary (`CGO_ENABLED=0`), cross-compiled for Windows/
 
 ### 4.1 Layout config (YAML)
 
-**The config is optional.** Default is auto-detection (header row, code/text columns, value columns, column types from header text, hierarchy from codes, aggregates and calc totals from formulas). `inspect --write-config layout.yaml` writes what was detected (on top of `--config`, whose other keys it keeps — signs, units, locale, code_regex, … — with definitions in sheet terms, so the frozen config converts identically); that file can be reviewed, adjusted and frozen per report — it then acts as a contract (a new export that doesn't match fails instead of being read differently). The YAML only overrides what it sets.
+**The config is optional.** Default is auto-detection (header row, code/text columns, value columns, column types from header text, hierarchy from codes, aggregates and calc totals from formulas). `inspect --write-config layout.yaml` writes what was detected (on top of `--config`, whose other keys it keeps — signs, units, locale, code_regex, lists switched off with `[]`, … — with definitions in sheet terms and the sheet that was inspected, so the frozen config converts identically); that file can be reviewed, adjusted and frozen per report — it then acts as a contract (a new export that doesn't match fails instead of being read differently). The YAML only overrides what it sets.
 
 A config is needed when formulas were pasted as values, there are several header/title rows or columns to skip, footer totals / "davon" rows exist, manual corrections are marked by colours, or the layout must be enforced. A JSON Schema for editor validation can be generated from the Go config struct (`github.com/invopop/jsonschema`) — M7.
 

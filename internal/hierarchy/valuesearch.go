@@ -33,7 +33,7 @@ const maxListedCandidates = 3
 //
 // A unique running-total fit wins; otherwise a unique from-scratch fit.
 // Several fits are ambiguous (warning, no definition), as are none.
-func (t *Tree) searchCalcDefinitions(sh *excel.Sheet, l *layout.Layout, opts ValueSearchOptions) {
+func (t *Tree) searchCalcDefinitions(sh *excel.Sheet, l *layout.Layout, opts ValueSearchOptions, locale string) {
 	var cols []int
 	for _, vc := range l.ValueCols {
 		if vc.Type == layout.Entity {
@@ -54,13 +54,13 @@ func (t *Tree) searchCalcDefinitions(sh *excel.Sheet, l *layout.Layout, opts Val
 			continue
 		}
 		if n.Calc == nil {
-			t.searchOne(sh, n, cols, prev, since, sections, opts)
+			t.searchOne(sh, n, cols, prev, since, sections, opts, locale)
 		}
 		prev, since = n, nil
 	}
 }
 
-func (t *Tree) searchOne(sh *excel.Sheet, n *Node, cols []int, prev *Node, since, sections []*Node, opts ValueSearchOptions) {
+func (t *Tree) searchOne(sh *excel.Sheet, n *Node, cols []int, prev *Node, since, sections []*Node, opts ValueSearchOptions, locale string) {
 	fail := func(reason string) {
 		t.warnNode(n, "calc total %q: no definition derivable from formulas or values (%s); add it to calc_total_definitions", n.Label, reason)
 	}
@@ -72,7 +72,7 @@ func (t *Tree) searchOne(sh *excel.Sheet, n *Node, cols []int, prev *Node, since
 	var target []float64
 	var usable []int
 	for _, c := range cols {
-		if v, ok := sh.Cell(n.ValueRow(), c).Number(); ok {
+		if v, ok := amount(sh.Cell(n.ValueRow(), c), locale); ok {
 			target, usable = append(target, v), append(usable, c)
 		}
 	}
@@ -87,7 +87,7 @@ func (t *Tree) searchOne(sh *excel.Sheet, n *Node, cols []int, prev *Node, since
 		}
 		out := make([]float64, len(usable))
 		for i, c := range usable {
-			out[i] = nodeValueAt(sh, x, c)
+			out[i] = nodeValueAt(sh, x, c, locale)
 		}
 		values[x] = out
 		return out
@@ -210,13 +210,13 @@ func eachCombo(n int, signs []int, fn func([]int)) {
 	}
 }
 
-// nodeValueAt is the cached number of node x in column col. Empty cells count
-// as 0, except for aggregates without values (and virtual nodes), which sum
-// their children.
-func nodeValueAt(sh *excel.Sheet, x *Node, col int) float64 {
+// nodeValueAt is the amount of node x in column col. Empty cells count as 0,
+// except for aggregates without values (and virtual nodes), which sum their
+// children.
+func nodeValueAt(sh *excel.Sheet, x *Node, col int, locale string) float64 {
 	if row := x.ValueRow(); row != 0 {
 		c := sh.Cell(row, col)
-		if v, ok := c.Number(); ok {
+		if v, ok := amount(c, locale); ok {
 			return v
 		}
 		if x.Type != Aggregate {
@@ -225,7 +225,7 @@ func nodeValueAt(sh *excel.Sheet, x *Node, col int) float64 {
 	}
 	sum := 0.0
 	for _, ch := range x.Children {
-		sum += nodeValueAt(sh, ch, col)
+		sum += nodeValueAt(sh, ch, col, locale)
 	}
 	return sum
 }

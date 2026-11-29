@@ -82,8 +82,8 @@ type Expect struct {
 // Hierarchy: positions, calc totals, footers, "davon" rows.
 type Hierarchy struct {
 	MaxLevels            int           `yaml:"max_levels,omitempty"`
-	CodeRegex            string        `yaml:"code_regex,omitempty"` // custom code parser; groups = segments, last/named "text" = text
-	CalcTotals           []string      `yaml:"calc_totals,omitempty"`
+	CodeRegex            string        `yaml:"code_regex,omitempty"`  // custom code parser; groups = segments, last/named "text" = text
+	CalcTotals           OptionalList  `yaml:"calc_totals,omitempty"` // [] = none (unset = defaults)
 	GrandTotal           *string       `yaml:"grand_total,omitempty"`
 	Unnumbered           string        `yaml:"unnumbered,omitempty"` // calc_total | skip | error
 	SkipRowsRegex        *string       `yaml:"skip_rows_regex,omitempty"`
@@ -91,6 +91,15 @@ type Hierarchy struct {
 	CalcTotalDefinitions Definitions   `yaml:"calc_total_definitions,omitempty"`
 	Signs                Signs         `yaml:"signs,omitempty"` // position → -1: values shown positive but subtracted
 }
+
+// OptionalList is a list whose absence means "the defaults" and whose
+// emptiness means "none" (calc_totals: [], fill_colors: []): unset stays nil,
+// an empty list stays empty — and is written back as [] (omitempty only drops
+// nil), so a written config keeps the switched-off defaults off.
+type OptionalList []string
+
+// IsZero is what yaml omitempty asks: only an unset list is left out.
+func (l OptionalList) IsZero() bool { return l == nil }
 
 // SignRule is one sign override.
 type SignRule struct {
@@ -153,9 +162,9 @@ type Values struct {
 
 // Manual: manual-correction detection (PLAN §5).
 type Manual struct {
-	FillColors             []string `yaml:"fill_colors,omitempty"`
-	HardcodedInFormulaRows *bool    `yaml:"hardcoded_in_formula_rows,omitempty"`
-	Comments               *bool    `yaml:"comments,omitempty"`
+	FillColors             OptionalList `yaml:"fill_colors,omitempty"` // [] = none (unset = defaults)
+	HardcodedInFormulaRows *bool        `yaml:"hardcoded_in_formula_rows,omitempty"`
+	Comments               *bool        `yaml:"comments,omitempty"`
 }
 
 // Validation: check parameters (PLAN §6).
@@ -538,7 +547,10 @@ func (c *Config) HierarchyOptions() (hierarchy.Options, error) {
 	o := hierarchy.DefaultOptions()
 	h := c.Hierarchy
 	if h.CalcTotals != nil {
-		o.CalcTotals = h.CalcTotals
+		o.CalcTotals = []string(h.CalcTotals)
+	}
+	if c.Values.Locale != "" {
+		o.Locale = c.Values.Locale // amounts as text read the same in the hierarchy heuristics as in the output
 	}
 	if h.GrandTotal != nil {
 		o.GrandTotal = *h.GrandTotal
@@ -636,7 +648,7 @@ func (c *Config) ManualOptions() flatten.ManualOptions {
 	o := flatten.DefaultManualOptions()
 	m := c.ManualDetection
 	if m.FillColors != nil {
-		o.FillColors = m.FillColors
+		o.FillColors = []string(m.FillColors)
 	}
 	if m.HardcodedInFormulaRows != nil {
 		o.HardcodedInFormulaRows = *m.HardcodedInFormulaRows
@@ -692,12 +704,19 @@ func (c *Config) Period() *time.Time {
 // columns inside the value range are added to columns.skip. Definitions are
 // written in sheet terms (as in the formulas), since hierarchy.signs applies
 // to them again when the config is used.
-func FromDetected(base *Config, sh *excel.Sheet, l *layout.Layout, t *hierarchy.Tree) *Config {
+func FromDetected(base *Config, sheets []string, sh *excel.Sheet, l *layout.Layout, t *hierarchy.Tree) *Config {
 	c := &Config{}
 	if base != nil {
 		c = base.clone()
 	}
-	if c.SheetIndex == nil { // a configured sheet_index stays the selector
+	// the sheet that was inspected: a configured sheet_index stays the
+	// selector only while it still selects that sheet (--sheet may have
+	// chosen another one); otherwise the sheet is frozen by name
+	if i := c.SheetIndex; i != nil && (*i < 0 || *i >= len(sheets) || sheets[*i] != l.Sheet) {
+		c.SheetIndex = nil
+	}
+	c.Sheet = ""
+	if c.SheetIndex == nil {
 		c.Sheet = l.Sheet
 	}
 	c.Header.EntityCodeRow = l.HeaderRow
@@ -736,7 +755,7 @@ func FromDetected(base *Config, sh *excel.Sheet, l *layout.Layout, t *hierarchy.
 	}
 	defs := hierarchy.DefaultOptions()
 	if c.Hierarchy.CalcTotals == nil {
-		c.Hierarchy.CalcTotals = defs.CalcTotals
+		c.Hierarchy.CalcTotals = OptionalList(defs.CalcTotals)
 	}
 	if c.Hierarchy.GrandTotal == nil {
 		c.Hierarchy.GrandTotal = &defs.GrandTotal

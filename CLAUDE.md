@@ -37,3 +37,6 @@ Go CLI: hierarchical GuV Excel → flat Parquet for Dremio. Spec: `design/PLAN.m
 - `Decimal.Add` can leave DECIMAL(38,4): check `InRange` before encoding computed values; `Bytes16` returns ok=false, `Ptr16` nil out of range.
 - `config.FromDetected(base, …)` starts from the config in use; definitions come from `Component.SheetSign` (sheet terms) — `Sign` is output terms after `applySigns`.
 - CLI paths: `batchNames` (path below the inputs' common folder) for source_file / outputs / reports; every command calls `checkPaths(reads, writes)` before reading anything. End-to-end regressions of the 2026-11-29 review: `cmd/guv2parquet/regression_test.go`.
+- Hierarchy heuristics read amounts via `hierarchy.amount(cell, opts.Locale)` (cached number or text amount), never `Cell.Number()` alone; `Build` passes the sheet to the row builder (`buildRows`), `BuildRows` (tests) has none.
+- Code references (config definitions, signs, footer texts) go through `resolveCode`: exact match wins, case-insensitive only when unique, else `ErrAmbiguousCode`.
+- Config lists where `[]` differs from unset (`calc_totals`, `fill_colors`) are `config.OptionalList` (`IsZero` = nil, so yaml omitempty keeps `[]`).

@@ -175,41 +175,65 @@ func definitionFrom(f CellFormula) (*CalcDef, error) {
 var ErrConfigDefinition = errors.New("invalid calc_total_definitions")
 
 // level1 finds a level-1 node (not thereof) by code ("3", "3.", "K10" of a
-// code_regex) or by name or label, case- and umlaut-insensitive.
-func level1(nodes []*Node, ref string) *Node {
-	for _, n := range nodes {
-		if n.Depth == 1 && n.Type != Thereof && codeMatches(n, ref) {
-			return n
-		}
+// code_regex; see resolveCode) or by name or label, case- and
+// umlaut-insensitive. An error means the code reference is ambiguous.
+func level1(nodes []*Node, ref string) (*Node, error) {
+	isLevel1 := func(n *Node) bool { return n.Depth == 1 && n.Type != Thereof }
+	if n, err := resolveCode(nodes, ref, isLevel1); n != nil || err != nil {
+		return n, err
 	}
 	f := foldName(ref)
 	for _, n := range nodes {
-		if n.Depth == 1 && n.Type != Thereof && (foldName(n.Label) == f || foldName(n.Name) == f) {
-			return n
+		if isLevel1(n) && (foldName(n.Label) == f || foldName(n.Name) == f) {
+			return n, nil
 		}
 	}
-	return nil
+	return nil, nil
 }
 
-// codeMatches reports whether ref names node n by code: the normalised code
-// ("2.1", "K10.2"), the code as written in the sheet ("2.1.", "K10-2"), or —
-// for the built-in numbering — any spelling the parser normalises the same
-// ("IV." = "IV"). Comparison ignores case and a trailing ".". Codes from a
-// code_regex never go through the built-in parser, which may not accept them.
-func codeMatches(n *Node, ref string) bool {
-	if n.Code == "" {
-		return false
-	}
+// ErrAmbiguousCode marks a code reference that matches several positions
+// when case is ignored, and none exactly.
+var ErrAmbiguousCode = errors.New("ambiguous code reference")
+
+// resolveCode finds the node (among those keep accepts; nil = all) that ref
+// names by code: the normalised code ("2.1", "K10.2"), the code as written in
+// the sheet ("2.1.", "K10-2"), or — for the built-in numbering — any spelling
+// the parser normalises the same ("IV." = "IV"); a trailing "." never
+// matters. Codes from a code_regex are compared directly, as the built-in
+// parser may not accept them. An exact match wins; ignoring case counts
+// only when exactly one position matches, since a sheet may hold both "A."
+// and "a." — then the reference is ambiguous (error). No match: nil, nil.
+func resolveCode(nodes []*Node, ref string, keep func(*Node) bool) (*Node, error) {
 	norm := func(s string) string { return strings.TrimSuffix(strings.TrimSpace(s), ".") }
 	r := norm(ref)
 	if r == "" {
-		return false
+		return nil, nil
 	}
-	if strings.EqualFold(r, norm(n.Code)) || (n.RawCode != "" && strings.EqualFold(r, norm(n.RawCode))) {
-		return true
+	parsed, parsedOK := ParseCode(ref)
+	var folded []*Node
+	for _, n := range nodes {
+		if n.Code == "" || (keep != nil && !keep(n)) {
+			continue
+		}
+		code, raw := norm(n.Code), norm(n.RawCode)
+		if r == code || (raw != "" && r == raw) || (parsedOK && n.Code == parsed.String()) {
+			return n, nil
+		}
+		if strings.EqualFold(r, code) || (raw != "" && strings.EqualFold(r, raw)) {
+			folded = append(folded, n)
+		}
 	}
-	c, ok := ParseCode(ref)
-	return ok && n.Code == c.String()
+	switch len(folded) {
+	case 0:
+		return nil, nil
+	case 1:
+		return folded[0], nil
+	}
+	codes := make([]string, len(folded))
+	for i, n := range folded {
+		codes[i] = n.Code + " (" + n.Ref + ")"
+	}
+	return nil, fmt.Errorf("%w: %q matches %s when case is ignored; write the code exactly", ErrAmbiguousCode, ref, strings.Join(codes, ", "))
 }
 
 // applyConfigDefinitions sets the configured definitions (calc_source =
@@ -223,7 +247,11 @@ func (t *Tree) applyConfigDefinitions(defs []ConfigDefinition) error {
 		errs = append(errs, fmt.Errorf("%w: %s", ErrConfigDefinition, fmt.Sprintf(format, args...)))
 	}
 	for _, d := range defs {
-		n := level1(t.Nodes, d.Name)
+		n, err := level1(t.Nodes, d.Name)
+		if err != nil {
+			fail("%v", err)
+			continue
+		}
 		if n == nil {
 			for _, g := range t.Nodes {
 				if g.Type == GrandTotal && foldName(g.Name) == foldName(d.Name) {
@@ -245,8 +273,12 @@ func (t *Tree) applyConfigDefinitions(defs []ConfigDefinition) error {
 		def := &CalcDef{Source: SourceConfig}
 		ok := true
 		for _, c := range d.Components {
-			ref := level1(t.Nodes, c.Ref)
+			ref, err := level1(t.Nodes, c.Ref)
 			switch {
+			case err != nil:
+				fail("%q: component %v", d.Name, err)
+				ok = false
+				continue
 			case ref == nil:
 				fail("%q: component %q is no level-1 row", d.Name, c.Ref)
 				ok = false
@@ -280,7 +312,7 @@ func (t *Tree) applyConfigDefinitions(defs []ConfigDefinition) error {
 // refIsConfigured: the node becomes a calc total through a definition.
 func refIsConfigured(defs []ConfigDefinition, n *Node) bool {
 	for _, d := range defs {
-		if level1([]*Node{n}, d.Name) == n {
+		if x, _ := level1([]*Node{n}, d.Name); x == n {
 			return true
 		}
 	}

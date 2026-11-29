@@ -54,7 +54,7 @@ func runInspect(cmd *cobra.Command, o *inspectOptions) error {
 		return treeErr
 	}
 	if o.writeConfig != "" {
-		frozen := config.FromDetected(cfg, p.sheet, p.layout, p.tree)
+		frozen := config.FromDetected(cfg, p.sheets, p.sheet, p.layout, p.tree)
 		data, err := frozen.Marshal(fmt.Sprintf("guv2parquet layout config, written by `inspect --write-config` from %s (sheet %s).\n"+
 			"Review and adjust; with --config it overrides auto-detection and acts as a contract:\n"+
 			"a new export with different column headers fails instead of being read differently.", filepath.Base(o.in), p.sheet.Name))

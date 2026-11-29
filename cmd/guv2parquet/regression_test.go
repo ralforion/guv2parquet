@@ -279,3 +279,268 @@ func TestRegressionUnlabelledAmountInRange(t *testing.T) {
 		t.Errorf("no warning about B3:\n%s", log)
 	}
 }
+
+// Follow-up review at 94686b0.
+
+// render lists every record with what the tree decided about it.
+func render(recs []model.Record) string {
+	var b strings.Builder
+	for _, r := range recs {
+		fmt.Fprintf(&b, "%s|%s|%s|%v|%s|%v|%v|%v|manual=%v\n", r.RecordType, r.PositionName, r.NodeType, deref(r.EntityCode), valueOf(r),
+			deref(r.TotalPosition), deref(r.CalcFormula), deref(r.CompCode), r.IsManual)
+	}
+	return b.String()
+}
+
+// R1: the frozen config reads the sheet that was inspected, also when
+// --sheet overrode the config's sheet_index.
+func TestRegressionFrozenSheet(t *testing.T) {
+	in := writeWorkbook(t, [][]any{{"Position", "Company A"}, {"1. Revenue", 100}, {"2. Cost", -30}})
+	f, err := excelize.OpenFile(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.NewSheet("Selected"); err != nil {
+		t.Fatal(err)
+	}
+	for cell, v := range map[string]any{"A1": "Position", "B1": "Company A", "A2": "1. Revenue", "B2": 200, "A3": "2. Cost", "B3": -60} {
+		if err := f.SetCellValue("Selected", cell, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := f.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name, cfg string
+		sheetArg  string
+		wantSheet string
+		wantYAML  string // in the frozen config
+	}{
+		{"--sheet overrides sheet_index", "sheet_index: 0\n", "Selected", "Selected", "sheet: Selected"},
+		{"--sheet overrides sheet", "sheet: Sheet1\n", "Selected", "Selected", "sheet: Selected"},
+		{"sheet_index that selects the inspected sheet stays", "sheet_index: 1\n", "", "Selected", "sheet_index: 1"},
+		{"sheet_index, --sheet naming the same sheet", "sheet_index: 1\n", "Selected", "Selected", "sheet_index: 1"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := writeFile(t, "c.yaml", tt.cfg)
+			frozen := filepath.Join(t.TempDir(), "frozen.yaml")
+			args := []string{"inspect", "--in", in, "--config", cfg, "--write-config", frozen}
+			if tt.sheetArg != "" {
+				args = append(args, "--sheet", tt.sheetArg)
+			}
+			if _, stderr, err := runCLI(t, args...); err != nil {
+				t.Fatalf("%v\n%s", err, stderr)
+			}
+			recs, log, err := convertStrict(t, in, frozen)
+			if err != nil {
+				t.Fatalf("%v\n%s", err, log)
+			}
+			data, _ := os.ReadFile(frozen)
+			if recs[0].SourceSheet != tt.wantSheet || !bytes.Contains(data, []byte(tt.wantYAML)) {
+				t.Errorf("frozen config reads sheet %s (revenue %s), want %s; config:\n%s", recs[0].SourceSheet, valueOf(recs[0]), tt.wantSheet, data)
+			}
+		})
+	}
+}
+
+// R2: amounts stored as text read the same in the hierarchy heuristics
+// (footer value check, value search) as in the output — the same workbook
+// with text amounts lost "Operating result" (folded into Revenue as footer).
+func TestRegressionTextAmountsInHierarchy(t *testing.T) {
+	tests := []struct {
+		name string
+		grid [][]any
+		cfg  string
+	}{
+		{name: "value check rejects a position-only footer",
+			grid: [][]any{{"Position", "Company A"}, {"1. Revenue", 100}, {"1.1 Part", 100}, {"Operating result", 70}, {"2. Cost", -30}}},
+		{name: "value search finds the definition",
+			grid: [][]any{{"Position", "A", "B"}, {"1. Revenue", 100, 1234.5}, {"2. Cost", -30, -234.5}, {"EBITDA", 70, 1000}, {"3. Tax", -20, -100}, {"EBIT", 50, 900}}},
+		{name: "en locale", cfg: "values: {locale: en}\n",
+			grid: [][]any{{"Position", "A"}, {"1. Revenue", 1234.5}, {"1.1 Part", 1234.5}, {"Operating result", 1000}, {"2. Cost", -234.5}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			text := make([][]any, len(tt.grid))
+			for i, row := range tt.grid {
+				text[i] = slices.Clone(row)
+				for j, v := range row {
+					if f, ok := v.(float64); ok {
+						text[i][j] = formatAmount(f, tt.cfg != "")
+					} else if n, ok := v.(int); ok {
+						text[i][j] = formatAmount(float64(n), tt.cfg != "")
+					}
+				}
+			}
+			cfg := ""
+			if tt.cfg != "" {
+				cfg = writeFile(t, "c.yaml", tt.cfg)
+			}
+			numeric, _, err := convertStrict(t, writeWorkbook(t, tt.grid), cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			asText, log, err := convertStrict(t, writeWorkbook(t, text), cfg)
+			if err != nil {
+				t.Fatalf("%v\n%s", err, log)
+			}
+			if render(numeric) != render(asText) {
+				t.Errorf("text amounts change the result:\nnumeric:\n%s\ntext:\n%s\n%s", render(numeric), render(asText), log)
+			}
+		})
+	}
+}
+
+// formatAmount writes f as text the way an export would: German "1.234,5" or
+// English "1,234.5".
+func formatAmount(f float64, en bool) string {
+	s := strings.TrimSuffix(strings.TrimSuffix(fmt.Sprintf("%.2f", f), "0"), ".0")
+	s = strings.TrimSuffix(s, ".")
+	neg := strings.HasPrefix(s, "-")
+	s = strings.TrimPrefix(s, "-")
+	intPart, frac, _ := strings.Cut(s, ".")
+	var grouped []string
+	for len(intPart) > 3 {
+		grouped = append([]string{intPart[len(intPart)-3:]}, grouped...)
+		intPart = intPart[:len(intPart)-3]
+	}
+	grouped = append([]string{intPart}, grouped...)
+	thou, dec := ".", ","
+	if en {
+		thou, dec = ",", "."
+	}
+	out := strings.Join(grouped, thou)
+	if frac != "" {
+		out += dec + frac
+	}
+	if neg {
+		out = "-" + out
+	}
+	return out
+}
+
+func TestFormatAmount(t *testing.T) {
+	for _, tt := range []struct {
+		f    float64
+		en   bool
+		want string
+	}{{100, false, "100"}, {-30, false, "-30"}, {1234.5, false, "1.234,5"}, {1234.5, true, "1,234.5"}, {-234.5, false, "-234,5"}, {1000, true, "1,000"}} {
+		if got := formatAmount(tt.f, tt.en); got != tt.want {
+			t.Errorf("formatAmount(%v, %v) = %q, want %q", tt.f, tt.en, got, tt.want)
+		}
+	}
+}
+
+// R3: lists switched off with [] stay off in a frozen config — the defaults
+// came back (calc_totals turned EBITDA into a calc total, fill_colors marked
+// a yellow cell as manual).
+func TestRegressionFreezeEmptyLists(t *testing.T) {
+	in := writeWorkbook(t, [][]any{{"Position", "Company A"}, {"1. Revenue", 100}, {"1.1 Part", 100}, {"EBITDA", 100}, {"2. Cost", -30}})
+	f, err := excelize.OpenFile(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	style, err := f.NewStyle(&excelize.Style{Fill: excelize.Fill{Type: "pattern", Pattern: 1, Color: []string{"FFFF00"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.SetCellStyle("Sheet1", "B2", "B2", style); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	cfg := writeFile(t, "c.yaml", "hierarchy:\n  calc_totals: []\nmanual_detection:\n  fill_colors: []\n")
+	before, log, err := convertStrict(t, in, cfg)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, log)
+	}
+	frozen := filepath.Join(t.TempDir(), "frozen.yaml")
+	if _, stderr, err := runCLI(t, "inspect", "--in", in, "--config", cfg, "--write-config", frozen); err != nil {
+		t.Fatalf("%v\n%s", err, stderr)
+	}
+	after, log, err := convertStrict(t, in, frozen)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, log)
+	}
+	data, _ := os.ReadFile(frozen)
+	if render(before) != render(after) || !bytes.Contains(data, []byte("calc_totals: []")) || !bytes.Contains(data, []byte("fill_colors: []")) {
+		t.Errorf("frozen config differs:\n%s\nbefore:\n%s\nafter:\n%s", data, render(before), render(after))
+	}
+}
+
+// R4: codes that differ only in case are different positions: a sign
+// override for "a." must not hit "A.".
+func TestRegressionCaseSensitiveCodes(t *testing.T) {
+	in := writeWorkbook(t, [][]any{{"Position", "Company A"}, {"A. Revenue", 100}, {"a. Cost", 30}})
+	for _, tt := range []struct{ ref, want string }{{"'a.'", "Revenue=100.0000 Cost=-30.0000"}, {"'A'", "Revenue=-100.0000 Cost=30.0000"}} {
+		cfg := writeFile(t, "c.yaml", "hierarchy:\n  signs: {"+tt.ref+": -1}\n")
+		recs, log, err := convertStrict(t, in, cfg)
+		if err != nil {
+			t.Fatalf("%v\n%s", err, log)
+		}
+		got := fmt.Sprintf("Revenue=%s Cost=%s", valueOf(recs[0]), valueOf(recs[1]))
+		if got != tt.want {
+			t.Errorf("signs %s: %s, want %s", tt.ref, got, tt.want)
+		}
+	}
+}
+
+// R5: a directory symlink does not hide that two outputs are one file.
+func TestRegressionSymlinkedOutputDir(t *testing.T) {
+	dir := t.TempDir()
+	real, link := filepath.Join(dir, "real"), filepath.Join(dir, "link")
+	if err := os.Mkdir(real, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(real, link); err != nil {
+		t.Skip("no symlinks:", err)
+	}
+	for _, tt := range []struct{ out, csv string }{
+		{filepath.Join(real, "result.parquet"), filepath.Join(link, "result.parquet")},
+		{filepath.Join(link, "sub", "result.parquet"), filepath.Join(real, "sub", "result.parquet")}, // below the link, not yet existing
+	} {
+		_, _, err := runCLI(t, "convert", "--in", refWorkbook, "--out", tt.out, "--csv", tt.csv)
+		if err == nil || !strings.Contains(err.Error(), "are the same file") {
+			t.Errorf("--out %s --csv %s: err = %v", tt.out, tt.csv, err)
+		}
+		if _, err := os.Stat(tt.out); !os.IsNotExist(err) {
+			t.Errorf("%s was written", tt.out)
+		}
+	}
+}
+
+// R6: footer detection, too, only skips empty rows of a SUM range — an
+// unlabelled 50 inside it made the formula look like Σ section and folded
+// "Operating result" 60 into Revenue.
+func TestRegressionFooterRangeWithUnlabelledAmount(t *testing.T) {
+	in := writeWorkbook(t, [][]any{{"Position", "Company A"}, {"1. Revenue", nil}, {"1.1 Part", 10}, {nil, 50}, {"Operating result", 60}, {"2. Cost", 100}})
+	f, err := excelize.OpenFile(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.SetCellFormula("Sheet1", "B5", "SUM(B3:B4)"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	recs, log, err := convertStrict(t, in, "")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, log)
+	}
+	if !strings.Contains(render(recs), "value|Operating result|calc_total|Company A|60.0000") {
+		t.Errorf("Operating result is gone:\n%s\n%s", render(recs), log)
+	}
+}

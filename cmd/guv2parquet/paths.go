@@ -58,6 +58,29 @@ func outName(dir, name, ext string) string {
 	return filepath.Join(dir, filepath.FromSlash(strings.TrimSuffix(name, path.Ext(name))+ext))
 }
 
+// resolvePath is the absolute path with every symlink resolved — also for a
+// file that does not exist yet: its longest existing ancestor is resolved
+// and the rest appended, so real/out.parquet and link/out.parquet (link →
+// real) compare equal before either is written.
+func resolvePath(p string) string {
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		abs = filepath.Clean(p)
+	}
+	rest := ""
+	for dir := abs; ; {
+		if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+			return filepath.Join(resolved, rest)
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return abs
+		}
+		rest = filepath.Join(filepath.Base(dir), rest)
+		dir = parent
+	}
+}
+
 // namedPath is a file a command reads or writes, with the flag that names it.
 type namedPath struct {
 	flag, path string
@@ -70,8 +93,9 @@ var foldCase = runtime.GOOS == "darwin" || runtime.GOOS == "windows"
 // checkPaths refuses — before anything is read or written — a written file
 // that is also another written file, an input workbook or the config: the
 // later write would silently replace the earlier one (--csv = --out left CSV
-// content in the .parquet file). Paths compare resolved and cleaned, and as
-// the same file on disk (links) when they exist. Empty paths are ignored.
+// content in the .parquet file). Paths compare with symlinks resolved (also
+// in the parent directories of files not yet written), and as the same file
+// on disk (hard links) when they exist. Empty paths are ignored.
 func checkPaths(reads, writes []namedPath) error {
 	type entry struct {
 		namedPath
@@ -79,10 +103,7 @@ func checkPaths(reads, writes []namedPath) error {
 		info os.FileInfo
 	}
 	mk := func(p namedPath) entry {
-		key, err := filepath.Abs(p.path)
-		if err != nil {
-			key = filepath.Clean(p.path)
-		}
+		key := resolvePath(p.path)
 		if foldCase {
 			key = strings.ToLower(key)
 		}

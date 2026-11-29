@@ -68,6 +68,14 @@ Ordered task list for the Ralph loop. One item per iteration. `[ ]` open, `[x]` 
 - [x] #9 A SUM range over an unlabelled, non-empty cell is no plain sum (no silently incomplete formula definition)
 - [x] #10 Sheet storage follows the stored cells, not `<dimension>` (sparse rows)
 
+## Follow-up review 2026-11-29 (at 94686b0)
+- [x] R1 The frozen config selects the sheet that was inspected (`sheet_index` only while it still selects it; `--sheet` wins)
+- [x] R2 Hierarchy heuristics (footer value check, value search) read text amounts like the output (`hierarchy.amount`, `Options.Locale` from `values.locale`)
+- [x] R3 `calc_totals: []` / `fill_colors: []` survive a frozen config (`config.OptionalList`: unset = defaults, `[]` = none)
+- [x] R4 Code references: exact match first, case-insensitive only when unique, else an error (`resolveCode`; `A.` and `a.` are two positions)
+- [x] R5 Output collision check resolves symlinks in existing parent directories (`resolvePath`)
+- [x] R6 Footer formula evidence only skips verified-empty rows of a SUM range (sheet passed to the builder)
+
 ## Open questions
 Decided 2026-11-29: JSON Schema for the config — yes, without a new library (generated from the structs, checked before every use; PLAN §4.1).
 Decided 2026-11-29: release via goreleaser + tag `v0.1.0` — yes (`.goreleaser.yaml`, `.github/workflows/release.yml`, `--version`).

@@ -19,10 +19,12 @@ var ErrSign = errors.New("invalid sign override")
 // findNode resolves a reference at any level: by code, else by name or label
 // (case- and umlaut-insensitive); several nodes with that name are ambiguous.
 func findNode(nodes []*Node, ref string) (*Node, error) {
-	for _, n := range nodes {
-		if n.Type != Thereof && codeMatches(n, ref) {
-			return n, nil
-		}
+	n, err := resolveCode(nodes, ref, func(n *Node) bool { return n.Type != Thereof })
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrSign, err)
+	}
+	if n != nil {
+		return n, nil
 	}
 	var found []*Node
 	f := foldName(ref)

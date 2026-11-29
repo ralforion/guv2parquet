@@ -205,9 +205,9 @@ func (b *builder) formulaEvidence(r Row, cands []*Node) (footerResult, *Node) {
 			switch {
 			case t.Col != vc.Col:
 				ok = false
-			case n == nil && t.FromRange:
-				continue
-			case n == nil || n.Type == Thereof:
+			case n == nil && t.FromRange && (b.sheet == nil || isBlank(b.sheet.Cell(t.Row, t.Col))):
+				continue // empty row inside the range
+			case n == nil || n.Type == Thereof: // also an unlabelled amount inside a range: no exact section sum
 				ok = false
 			default:
 				refs = append(refs, n)
@@ -345,15 +345,11 @@ func (b *builder) blockDepth(idx int) int {
 	return deepest
 }
 
-// findSection resolves a footer reference by code ("2.1", "2.") or by name /
-// label (case- and umlaut-insensitive).
+// findSection resolves a footer reference by code ("2.1", "2.", "K10") or by
+// name / label (case- and umlaut-insensitive).
 func findSection(ref string, cands []*Node) *Node {
-	if c, ok := ParseCode(ref); ok {
-		for _, x := range cands {
-			if x.Code == c.String() {
-				return x
-			}
-		}
+	if x, err := resolveCode(cands, ref, nil); x != nil || err != nil {
+		return x // ambiguous: no section (the text signal is not used)
 	}
 	f := foldName(ref)
 	for _, x := range cands {
@@ -403,7 +399,7 @@ func (b *builder) valueCheck(r Row, x *Node) valueResult {
 	}
 	res := valueUnknown
 	for _, vc := range r.Values {
-		v, ok := vc.Cell.Number()
+		v, ok := amount(vc.Cell, b.opts.Locale)
 		if !vc.Entity || !ok {
 			continue
 		}
@@ -430,7 +426,7 @@ func (b *builder) nodeValue(n *Node, col int) float64 {
 		}
 		return sum
 	}
-	v, _ := b.cellAt(row, col).Number()
+	v, _ := amount(b.cellAt(row, col), b.opts.Locale)
 	return v
 }
 
@@ -487,8 +483,8 @@ func (b *builder) acceptFooter(r Row, name string, x *Node, signals []string) {
 // firstDifference describes the first value column where rows a and b differ.
 func (b *builder) firstDifference(a, c int) string {
 	for _, vc := range b.rowByNum[a].Values {
-		va, okA := vc.Cell.Number()
-		vb, okB := b.cellAt(c, vc.Col).Number()
+		va, okA := amount(vc.Cell, b.opts.Locale)
+		vb, okB := amount(b.cellAt(c, vc.Col), b.opts.Locale)
 		if okA != okB || math.Abs(va-vb) > b.opts.Footer.Tolerance {
 			return fmt.Sprintf("column %s: %s vs %s", excel.ColumnName(vc.Col), vc.Cell.Value, b.cellAt(c, vc.Col).Value)
 		}

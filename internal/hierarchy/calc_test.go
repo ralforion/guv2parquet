@@ -232,3 +232,30 @@ func TestCustomCodeReferences(t *testing.T) {
 		})
 	}
 }
+
+// TestResolveCode: exact matches win; ignoring case only helps when one
+// position matches, as a sheet may hold codes that differ only in case.
+func TestResolveCode(t *testing.T) {
+	nodes := []*Node{
+		{Code: "A", RawCode: "A.", Ref: "A2"}, {Code: "a", RawCode: "a.", Ref: "A3"},
+		{Code: "Ka", RawCode: "Ka", Ref: "A4"}, {Code: "KA", RawCode: "KA", Ref: "A5"},
+		{Code: "K10.2", RawCode: "K10-2", Ref: "A6"}, {Code: "IV", RawCode: "IV.", Ref: "A7"}, {Code: "2.1", RawCode: "2.1", Ref: "A8"},
+		{Label: "EBIT"},
+	}
+	tests := []struct{ ref, want, err string }{
+		{ref: "A", want: "A2"}, {ref: "A.", want: "A2"}, {ref: "a.", want: "A3"}, {ref: " a ", want: "A3"},
+		{ref: "k10-2", want: "A6"}, {ref: "K10.2", want: "A6"}, {ref: "iv", want: "A7"}, {ref: "2.1.", want: "A8"},
+		{ref: "kA", err: `ambiguous code reference: "kA" matches Ka (A4), KA (A5) when case is ignored; write the code exactly`},
+		{ref: "Ka", want: "A4"}, {ref: "EBIT"}, {ref: ""}, {ref: "9"},
+	}
+	for _, tt := range tests {
+		n, err := resolveCode(nodes, tt.ref, nil)
+		got := ""
+		if n != nil {
+			got = n.Ref
+		}
+		if got != tt.want || (err == nil) != (tt.err == "") || (err != nil && err.Error() != tt.err) {
+			t.Errorf("resolveCode(%q) = %q, %v; want %q, %q", tt.ref, got, err, tt.want, tt.err)
+		}
+	}
+}
