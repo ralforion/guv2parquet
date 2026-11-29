@@ -59,7 +59,7 @@ func outName(dir, name, ext string) string {
 }
 
 // resolvePath is the path the OS would write to: absolute, every existing
-// symlink resolved. It walks the path component by component, as the OS
+// symlink resolved, existing components by their real names. It walks the path component by component, as the OS
 // does: on POSIX ".." climbs from where a symlink points (base/link/.. is the
 // parent of link's target — filepath.Abs/Clean would cancel the two
 // lexically first). A component that does not exist yet will be created as a
@@ -80,9 +80,11 @@ func resolvePath(p string) string {
 			continue
 		}
 		next := filepath.Join(cur, part)
-		if fi, err := os.Lstat(next); err == nil && fi.Mode()&os.ModeSymlink != 0 {
-			if target, err := filepath.EvalSymlinks(next); err == nil {
-				next = target
+		if _, err := os.Lstat(next); err == nil {
+			// an existing component by its real name: symlinks resolved, and on
+			// Windows the stored spelling of 8.3 short names ("RUNNER~1")
+			if real, err := filepath.EvalSymlinks(next); err == nil {
+				next = real
 			}
 		}
 		cur = next

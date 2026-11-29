@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -41,7 +42,33 @@ func TestWindowsPaths(t *testing.T) {
 	if err := checkPaths(nil, []namedPath{{"--out", rootRel + `\r.parquet`}, {"--csv", dir + `\sub\r.parquet`}}); err != nil {
 		t.Errorf("distinct files refused: %v", err)
 	}
-	if _, err := os.Stat(dir); err != nil {
+	// an 8.3 short name ("RUNNER~1") is the same directory as its long name
+	if short := shortPath(t, dir); short != dir {
+		if err := checkPaths(nil, []namedPath{{"--out", short + `\x.parquet`}, {"--csv", dir + `\x.parquet`}}); err == nil {
+			t.Errorf("short name %s vs %s: no collision found", short, dir)
+		}
+	}
+	if err := os.Mkdir(filepath.Join(dir, "real"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Symlink(filepath.Join(dir, "real"), filepath.Join(dir, "link")); err == nil {
+		err := checkPaths(nil, []namedPath{{"--out", shortPath(t, dir) + `\link\r.parquet`}, {"--csv", dir + `\real\r.parquet`}})
+		if err == nil || !strings.Contains(err.Error(), "are the same file") {
+			t.Errorf("directory symlink: %v", err)
+		}
+	}
+}
+
+func shortPath(t *testing.T, p string) string {
+	t.Helper()
+	u, err := syscall.UTF16PtrFromString(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]uint16, 1024)
+	n, err := syscall.GetShortPathName(u, &buf[0], uint32(len(buf)))
+	if err != nil || n == 0 || int(n) > len(buf) {
+		return p // no short names on this volume
+	}
+	return syscall.UTF16ToString(buf[:n])
 }
