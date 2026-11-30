@@ -7,6 +7,7 @@ project_name: guv2parquet
 before:
   hooks:
     - go mod tidy -diff # fail instead of releasing from an untidy go.mod/go.sum
+    - ./scripts/gen-notices.sh --check # the archives' licence texts must match the linked dependencies
 
 builds:
   - id: guv2parquet
@@ -33,6 +34,8 @@ archives:
         formats: [zip]
     files:
       - README.md
+      - LICENSE
+      - THIRD-PARTY-NOTICES.md # the binary is static: it redistributes every dependency
       - configs/example-layout.yaml
       - configs/guv2parquet.schema.json
       - scripts/duckdb-check.sql
