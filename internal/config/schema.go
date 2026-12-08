@@ -7,6 +7,7 @@ import (
 	"math"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -68,9 +69,12 @@ type field struct {
 func minimum(v int64) *int64 { return &v }
 
 var (
-	labelModes            = []string{"combined", "split"}
-	depthFroms            = []string{hierarchy.DepthFromCode, hierarchy.DepthFromIndent, hierarchy.DepthFromSpaces}
-	columnTypes           = []string{string(layout.Entity), string(layout.Elimination), string(layout.Consolidated), string(layout.Sum)}
+	labelModes  = []string{"combined", "split"}
+	depthFroms  = []string{hierarchy.DepthFromCode, hierarchy.DepthFromIndent, hierarchy.DepthFromSpaces}
+	columnTypes = []string{string(layout.Entity), string(layout.Consolidation), string(layout.CorporateGroup), string(layout.Sum)}
+	// legacyColumnTypes are the names before v0.6.0, still read (columnTypeAliases)
+	legacyColumnTypes     = []string{"elimination", "consolidated"}
+	allColumnTypes        = append(slices.Clone(columnTypes), legacyColumnTypes...)
 	unnumberedModes       = []string{"calc_total", "skip", "warn+skip", "error"}
 	footerPositions       = []string{"auto", "header", "footer"}
 	styleOnlyModes        = []string{"accept", "warn", "ignore"}
@@ -130,7 +134,7 @@ var fields = map[string]field{
 	"columns.expect[].col":    {desc: "Column letter.", pattern: colPattern, hint: colHint},
 	"columns.expect[].header": {desc: "Expected header text.", text: true},
 	"columns.expect[].name":   {desc: "Expected text in header.entity_name_row.", text: true},
-	"columns.expect[].type":   {desc: "Expected column type.", enum: columnTypes},
+	"columns.expect[].type":   {desc: "Expected column type (elimination / consolidated: old names of consolidation / corporate_group).", enum: allColumnTypes},
 
 	"hierarchy":            {desc: `Positions, calc totals, footer totals and "davon" rows.`},
 	"hierarchy.max_levels": {desc: "Number of levels (lvl1..lvl4); only 4 is supported.", ints: []int64{4}},
@@ -187,7 +191,7 @@ var customSchemas = map[reflect.Type]func() *Schema{
 	},
 	reflect.TypeFor[TypeRules](): func() *Schema {
 		return &Schema{Type: typeList{"object"}, AdditionalProperties: &Schema{
-			Description: "Column type of the headers matching the regex key.", Type: typeList{"string"}, Enum: anyList(columnTypes),
+			Description: "Column type of the headers matching the regex key (elimination / consolidated: old names of consolidation / corporate_group).", Type: typeList{"string"}, Enum: anyList(allColumnTypes),
 		}}
 	},
 	reflect.TypeFor[Definitions](): func() *Schema {

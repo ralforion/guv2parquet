@@ -4,6 +4,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/ralforion/guv2parquet/internal/layout"
 )
 
 func TestStatementSpecs(t *testing.T) {
@@ -66,3 +68,22 @@ statements:
 }
 
 func itoa(i int) string { return strconv.Itoa(i) }
+
+// The column types' names before v0.6.0 still work: elimination =
+// consolidation, consolidated = corporate_group.
+func TestLegacyColumnTypes(t *testing.T) {
+	c, err := Parse([]byte("columns:\n  types:\n    '^KapKo': elimination\n    '^Konzern': consolidated\n  expect:\n    - {col: H, header: Gesamt, type: consolidated}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ov, err := c.LayoutOverrides()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ov.Types[0].Type != layout.Consolidation || ov.Types[1].Type != layout.CorporateGroup || ov.Expect[0].Type != layout.CorporateGroup {
+		t.Errorf("types %+v, expect %+v", ov.Types, ov.Expect)
+	}
+	if _, err := Parse([]byte("columns:\n  types:\n    '^X': konsolidiert\n")); err == nil || !strings.Contains(err.Error(), "consolidation, corporate_group") {
+		t.Errorf("unknown type: err = %v", err)
+	}
+}

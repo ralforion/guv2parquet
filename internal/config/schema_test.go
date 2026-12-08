@@ -82,7 +82,7 @@ func TestCheckSchema(t *testing.T) {
 			}},
 		{name: "map values", yaml: "columns:\n  types:\n    '^X': gesamt\nhierarchy:\n  signs:\n    '4': -1\n    '5': minus\n  calc_total_definitions:\n    EBIT: ['+', '-4']\n    EBT: 7\n",
 			want: []string{
-				`line 3: columns.types[^X]: "gesamt" is not one of entity, elimination, consolidated, sum`,
+				`line 3: columns.types[^X]: "gesamt" is not one of entity, consolidation, corporate_group, sum, elimination, consolidated`,
 				`line 7: hierarchy.signs[5]: must be a whole number, got "minus"`,
 				`line 9: hierarchy.calc_total_definitions[EBIT][0]: "+" is an empty component`,
 				"line 10: hierarchy.calc_total_definitions[EBT]: must be a list, got the number 7",

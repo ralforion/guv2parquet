@@ -42,10 +42,10 @@ data:
 columns:
   skip: []                    # header texts of columns to ignore, e.g. ["Kommentar", "Summe Spalten"]
   types:                      # header regex → column type, first match wins (before the built-in rules)
-    "^IC-Elim|^Elim": elimination
-    "^Konzern|^Gesamt": consolidated
+    "^IC-Elim|^Elim": consolidation
+    "^Konzern|^Gesamt": corporate_group
   # expect:                   # contract (written by --write-config): a changed header fails the run
-  #   - {col: H, header: Gesamt, type: consolidated}
+  #   - {col: H, header: Gesamt, type: corporate_group}
 
 hierarchy:
   max_levels: 4               # lvl1..lvl4; only 4 is supported

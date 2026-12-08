@@ -113,8 +113,8 @@ func TestValidateSeededFaults(t *testing.T) {
 		`warning [cell_value] D6 2 Material C200: text "n/a" is not a number; value NULL`,
 		"warning [rollup] D2 1 Umsatz C200: aggregate 55.00 ≠ Σ children 50.00 (difference 5.00) — manual correction?",
 		"warning [rollup] G2 1 Umsatz Gesamt: aggregate 157.00 ≠ Σ children 152.00 (difference 5.00) — manual correction?",
-		"warning [column_total] G6 2 Material Gesamt: consolidated column -9.00 ≠ Σ of the entity + elimination columns 0.00 (difference -9.00)",
-		"warning [column_total] G7 3 Rohergebnis Gesamt: consolidated column 148.00 ≠ Σ of the entity + elimination columns 1101.00 (difference -953.00)",
+		"warning [column_total] G6 2 Material Gesamt: corporate_group column -9.00 ≠ Σ of the entity + consolidation columns 0.00 (difference -9.00)",
+		"warning [column_total] G7 3 Rohergebnis Gesamt: corporate_group column 148.00 ≠ Σ of the entity + consolidation columns 1101.00 (difference -953.00)",
 		"warning [calc_total] D7 3 Rohergebnis C200: calc total 999.00 ≠ recomputed 55.00 from its definition (difference 944.00)",
 	}
 	got := findings(rep)
@@ -252,7 +252,7 @@ func TestValidateNetZeroWithoutConsolidatedColumn(t *testing.T) {
 		{"3", "Cost allocation", -5, 2, 1}, // -2
 	}))
 	got := findings(Validate(in, DefaultOptions()))
-	want := "warning [net_zero] 3 Cost allocation Σ entities + elimination: allocations should net to 0 in the group, but Σ entities + elimination = -2.00"
+	want := "warning [net_zero] 3 Cost allocation Σ entities + consolidation: allocations should net to 0 in the group, but Σ entities + consolidation = -2.00"
 	if len(got) != 1 || got[0] != want {
 		t.Errorf("findings = %v\nwant [%s]", got, want)
 	}

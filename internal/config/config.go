@@ -406,13 +406,13 @@ func (c *Config) Validate() error {
 	}
 	for _, t := range c.Columns.Types {
 		re("columns.types", &t.Pattern)
-		oneOf("columns.types["+t.Pattern+"]", t.Type, columnTypes...)
+		oneOf("columns.types["+t.Pattern+"]", t.Type, allColumnTypes...)
 	}
 	for _, e := range c.Columns.Expect {
 		if !colRe.MatchString(e.Col) {
 			bad("columns.expect: %q is no column letter", e.Col)
 		}
-		oneOf("columns.expect["+e.Col+"].type", e.Type, columnTypes...)
+		oneOf("columns.expect["+e.Col+"].type", e.Type, allColumnTypes...)
 	}
 	validHierarchy := func(key string, h Hierarchy) {
 		if h.MaxLevels != 0 && h.MaxLevels != hierarchy.MaxLevels {
@@ -534,6 +534,21 @@ func colRange(s string) (from, to int, err error) {
 	return from, to, nil
 }
 
+// columnTypeAliases maps the column types' names before v0.6.0 to the current
+// ones, so older configs keep working.
+var columnTypeAliases = map[string]layout.ColumnType{
+	"elimination":  layout.Consolidation,
+	"consolidated": layout.CorporateGroup,
+}
+
+// columnType returns the column type of a config value, old names mapped.
+func columnType(s string) layout.ColumnType {
+	if t, ok := columnTypeAliases[s]; ok {
+		return t
+	}
+	return layout.ColumnType(s)
+}
+
 // parseComponent splits "+4" / "-Rohergebnis" / "4" into sign and reference.
 func parseComponent(s string) (int, string, error) {
 	s = strings.TrimSpace(s)
@@ -613,10 +628,10 @@ func (c *Config) LayoutOverrides() (layout.Overrides, error) {
 		if err != nil {
 			return ov, fmt.Errorf("%w: columns.types: %v", ErrInvalid, err)
 		}
-		ov.Types = append(ov.Types, layout.TypeRule{Pattern: re, Type: layout.ColumnType(t.Type)})
+		ov.Types = append(ov.Types, layout.TypeRule{Pattern: re, Type: columnType(t.Type)})
 	}
 	for _, e := range c.Columns.Expect {
-		ov.Expect = append(ov.Expect, layout.ExpectedHeader{Col: colNumber(e.Col), Header: e.Header, Name: e.Name, Type: layout.ColumnType(e.Type)})
+		ov.Expect = append(ov.Expect, layout.ExpectedHeader{Col: colNumber(e.Col), Header: e.Header, Name: e.Name, Type: columnType(e.Type)})
 	}
 	if c.depthMode() { // no codes: every labelled row is a position row for the data-row detection
 		ov.Codes = func(label string) (bool, bool) { return false, strings.TrimSpace(label) != "" }

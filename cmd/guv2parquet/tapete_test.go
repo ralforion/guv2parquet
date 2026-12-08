@@ -169,7 +169,7 @@ func TestTapeteEndToEnd(t *testing.T) {
 	}
 	want := map[string]any{
 		"100|entity": "Teilkonzern Nord", "200|entity": nil, "SUMME|sum": nil,
-		"KapKo|elimination": nil, "Schuko|elimination": nil, "A und E|elimination": nil, "Gesamt-Konzern|consolidated": nil,
+		"KapKo|consolidation": nil, "Schuko|consolidation": nil, "A und E|consolidation": nil, "Gesamt-Konzern|corporate_group": nil,
 	}
 	if len(groups) != len(want) {
 		t.Errorf("columns = %v", groups)
@@ -221,7 +221,7 @@ func TestTapeteInspect(t *testing.T) {
 	cfg := writeFile(t, "tapete.yaml", tapeteConfig)
 	got := runInspectArgs(t, "--in", in, "--config", cfg, "--rows", "0")
 	for _, want := range []string{
-		"C    entity        100             Muster Nord GmbH  100     Teilkonzern Nord",
+		"C    entity           100             Muster Nord GmbH  100     Teilkonzern Nord",
 		"(empty spacer columns left out: E)",
 		"D3: entity code \"201\" in row 3 differs from \"200\" in header row 1",
 		"Statements (3):",

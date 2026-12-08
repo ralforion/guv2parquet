@@ -91,8 +91,8 @@ func TestFlattenReferenceGoldenFacts(t *testing.T) {
 		}
 	}
 	elim := find(t, res.Records, "7. EBITDA", "PC 9999")
-	if val(elim) != "0.00" || str(elim.ColumnType) != "elimination" {
-		t.Errorf("IC-Eliminierung EBITDA = %s (%s), want 0 elimination", val(elim), str(elim.ColumnType))
+	if val(elim) != "0.00" || str(elim.ColumnType) != "consolidation" {
+		t.Errorf("IC-Eliminierung EBITDA = %s (%s), want 0 consolidation", val(elim), str(elim.ColumnType))
 	}
 	e := find(t, res.Records, "7. EBITDA", "PC 1000")
 	checks := map[string][2]string{
@@ -219,7 +219,7 @@ func TestFlattenSynthetic(t *testing.T) {
 	if r.UnitFactor != 1 || r.Currency != nil || r.Period != nil || r.Scenario != "PLAN" || r.EntityName == nil || *r.EntityName != "Alpha" {
 		t.Errorf("meta of first record = %+v", r)
 	}
-	if res.Records[1].EntityName != nil || str(res.Records[1].ColumnType) != "consolidated" {
+	if res.Records[1].EntityName != nil || str(res.Records[1].ColumnType) != "corporate_group" {
 		t.Errorf("Gesamt column: name %v type %s", res.Records[1].EntityName, str(res.Records[1].ColumnType))
 	}
 }

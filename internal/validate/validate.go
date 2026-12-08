@@ -33,7 +33,7 @@ const (
 	CheckRowCount      = "row_count"
 	CheckCalcComponent = "calc_component"
 	CheckNetZero       = "net_zero"
-	CheckColumnTotal   = "column_total" // consolidated / sum column ≈ Σ of the other columns
+	CheckColumnTotal   = "column_total" // corporate_group / sum column ≈ Σ of the other columns
 )
 
 // Finding is one row of the validation report.
@@ -381,8 +381,8 @@ func (v *validator) rollups() {
 	}
 }
 
-// columnTotals is the horizontal sum check: per position, a consolidated
-// column ≈ Σ entity + elimination columns and a sum column ≈ Σ entity
+// columnTotals is the horizontal sum check: per position, a corporate_group
+// column ≈ Σ entity + consolidation columns and a sum column ≈ Σ entity
 // columns. Like rollups it only warns — inconsistent sheets still convert.
 // flatten writes each position's records in value-column order, so records
 // map to columns by position (robust against duplicate entity codes).
@@ -409,8 +409,8 @@ func (v *validator) columnTotals() {
 		for ti, total := range cols {
 			var parts []layout.ColumnType
 			switch total.Type {
-			case layout.Consolidated:
-				parts = []layout.ColumnType{layout.Entity, layout.Elimination}
+			case layout.CorporateGroup:
+				parts = []layout.ColumnType{layout.Entity, layout.Consolidation}
 			case layout.Sum:
 				parts = []layout.ColumnType{layout.Entity}
 			default:
@@ -579,15 +579,15 @@ func (v *validator) calcComponents() {
 }
 
 // netZero: positions like "Konzernumlagen" must net to 0 in the group — the
-// consolidated column, or else Σ of entity and elimination columns.
+// corporate_group column, or else Σ of entity and consolidation columns.
 func (v *validator) netZero() {
 	if v.opts.NetZero == nil {
 		return
 	}
-	var consolidated []layout.ValueColumn
+	var group []layout.ValueColumn
 	for _, vc := range v.entities() {
-		if vc.Type == layout.Consolidated {
-			consolidated = append(consolidated, vc)
+		if vc.Type == layout.CorporateGroup {
+			group = append(group, vc)
 		}
 	}
 	for _, n := range v.in.Tree.Nodes {
@@ -597,20 +597,20 @@ func (v *validator) netZero() {
 		key := nodeKey(n)
 		var total model.Decimal
 		where := ""
-		if len(consolidated) > 0 {
-			x, ok := v.value(key, consolidated[0].EntityCode)
+		if len(group) > 0 {
+			x, ok := v.value(key, group[0].EntityCode)
 			if !ok {
 				continue
 			}
-			total, where = x, consolidated[0].EntityCode
+			total, where = x, group[0].EntityCode
 		} else {
 			for _, vc := range v.entities() {
-				if vc.Type == layout.Entity || vc.Type == layout.Elimination {
+				if vc.Type == layout.Entity || vc.Type == layout.Consolidation {
 					x, _ := v.value(key, vc.EntityCode)
 					total = total.Add(x)
 				}
 			}
-			where = "Σ entities + elimination"
+			where = "Σ entities + consolidation"
 		}
 		if total.Abs().Cmp(v.opts.Tolerance) > 0 {
 			cell := ""

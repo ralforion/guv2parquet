@@ -95,14 +95,14 @@ func TestClassifyColumn(t *testing.T) {
 		want ColumnType
 	}{
 		{"BU 1 Industrie (PC 1000)", Entity},
-		{"IC-Eliminierung (PC 9999)", Elimination},
-		{"Eliminierung", Elimination},
-		{"Konsolidierung", Elimination},
-		{"Konzern-Eliminierung", Elimination},
-		{"Gesamt", Consolidated},
-		{"Gesamtsumme", Consolidated},
-		{"Konzern", Consolidated},
-		{"Total Group", Consolidated},
+		{"IC-Eliminierung (PC 9999)", Consolidation},
+		{"Eliminierung", Consolidation},
+		{"Konsolidierung", Consolidation},
+		{"Konzern-Eliminierung", Consolidation},
+		{"Gesamt", CorporateGroup},
+		{"Gesamtsumme", CorporateGroup},
+		{"Konzern", CorporateGroup},
+		{"Total Group", CorporateGroup},
 		{"Summe Gesellschaften", Sum},
 		{"Zwischensumme", Sum},
 		{"Sum", Sum},
@@ -169,8 +169,8 @@ func TestDetectReferenceWorkbook(t *testing.T) {
 		{4, "D", "BU 2 Consumer (PC 2000)", "PC 2000", "BU 2 Consumer", Entity, nil},
 		{5, "E", "BU 3 Digital (PC 3000)", "PC 3000", "BU 3 Digital", Entity, nil},
 		{6, "F", "Corporate HQ (PC 9000)", "PC 9000", "Corporate HQ", Entity, nil},
-		{7, "G", "IC-Eliminierung (PC 9999)", "PC 9999", "IC-Eliminierung", Elimination, nil},
-		{8, "H", "Gesamt", "Gesamt", "", Consolidated, nil},
+		{7, "G", "IC-Eliminierung (PC 9999)", "PC 9999", "IC-Eliminierung", Consolidation, nil},
+		{8, "H", "Gesamt", "Gesamt", "", CorporateGroup, nil},
 	}
 	if len(l.ValueCols) != len(want) {
 		t.Fatalf("value cols = %+v", l.ValueCols)
@@ -222,7 +222,7 @@ func TestDetectSynthetic(t *testing.T) {
 			merges:  [][2]string{{"D1", "E1"}},
 			want:    Layout{HeaderRow: 1, FirstDataRow: 2, LastDataRow: 4, LabelMode: Split, CodeCol: 1, TextCol: 3},
 			headers: []string{"Gesellschaften", "Gesellschaften", "Konzern"},
-			types:   []ColumnType{Entity, Entity, Consolidated},
+			types:   []ColumnType{Entity, Entity, CorporateGroup},
 			codes:   []string{"Gesellschaften", "Gesellschaften", "Konzern"},
 		},
 		{
@@ -359,9 +359,9 @@ func TestDetectWithOverrides(t *testing.T) {
 					t.Errorf("labels = %v %d %d", l.LabelMode, l.CodeCol, l.TextCol)
 				}
 			}},
-		{"expected type fixes the column", Overrides{HeaderRow: 2, Expect: []ExpectedHeader{{Col: 6, Header: "konzernwert", Type: Elimination}}},
+		{"expected type fixes the column", Overrides{HeaderRow: 2, Expect: []ExpectedHeader{{Col: 6, Header: "konzernwert", Type: Consolidation}}},
 			func(t *testing.T, l *Layout) {
-				if vc := l.ValueCols[len(l.ValueCols)-1]; vc.Type != Elimination {
+				if vc := l.ValueCols[len(l.ValueCols)-1]; vc.Type != Consolidation {
 					t.Errorf("F type = %s", vc.Type)
 				}
 			}},

@@ -44,16 +44,18 @@
                 ]
               },
               "type": {
-                "description": "Expected column type.",
+                "description": "Expected column type (elimination / consolidated: old names of consolidation / corporate_group).",
                 "type": [
                   "string",
                   "null"
                 ],
                 "enum": [
                   "entity",
+                  "consolidation",
+                  "corporate_group",
+                  "sum",
                   "elimination",
                   "consolidated",
-                  "sum",
                   null
                 ]
               }
@@ -85,13 +87,15 @@
             "null"
           ],
           "additionalProperties": {
-            "description": "Column type of the headers matching the regex key.",
+            "description": "Column type of the headers matching the regex key (elimination / consolidated: old names of consolidation / corporate_group).",
             "type": "string",
             "enum": [
               "entity",
+              "consolidation",
+              "corporate_group",
+              "sum",
               "elimination",
-              "consolidated",
-              "sum"
+              "consolidated"
             ]
           }
         }

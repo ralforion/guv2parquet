@@ -71,7 +71,7 @@ Rules:
 | `comp_sign`       | INT32, nullable                | `calc_component` rows: `+1` / `-1` |
 | `entity_code`    | STRING                         | from header row; code in parentheses extracted, e.g. `BU 1 Industrie (PC 1000)` → `PC 1000` |
 | `entity_name`    | STRING, nullable               | header text without the code, or 2nd header row |
-| `column_type`     | STRING                         | `entity`, `elimination`, `consolidated`, `sum` |
+| `column_type`     | STRING                         | `entity`, `consolidation`, `corporate_group`, `sum` (until v0.5: `elimination`, `consolidated`) |
 | `entity_groups`   | STRING, nullable               | groups of the column's entity from `header.group_rows` (§13), `;`-separated in row order; NULL for none |
 | `value`           | DECIMAL(38,2), nullable        | numeric value as Excel shows it (cents; percent-formatted cells in percent); `NULL` for empty cells (decided §9.3) |
 | `value_raw`       | STRING, nullable               | original cell text if not cleanly numeric (`"-"`, `"n/a"`, `"(1.234)"`) |
@@ -98,7 +98,7 @@ Real-world-like sample provided by the user (sheet `GuV`, header in row 1, data 
 1. **Calc totals are numbered** (`3.` Gesamtleistung, `7.` EBITDA, `9.` EBIT, `11.` EBIT nach Umlagen, `13.` EBT, `15.` Jahresueberschuss). They are recognised by their **formula**: it references *other level-1 rows* (`=C8+C9+C12+C15`), not their own children. `node_type = calc_total`, `lvl1 = "7. EBITDA"`, `lvl1_code = "7"`, `grouping_id = 7`.
 2. **Level-1 positions without children** exist (`10.`, `12.`, `14.`) — plain detail rows, `grouping_id = 0`.
 3. **Aggregates** (`1.` = `=C3+C4`) reference exactly their own children — consistent with the numbering.
-4. **Columns are profit centers**, not companies, plus `IC-Eliminierung (PC 9999)` → `elimination` and `Gesamt` → `consolidated`. Hence `entity_code` / `entity_name`.
+4. **Columns are profit centers**, not companies, plus `IC-Eliminierung (PC 9999)` → `consolidation` and `Gesamt` → `corporate_group`. Hence `entity_code` / `entity_name`.
 5. **Analyse formulas only in entity columns.** The `Gesamt` column always holds `=SUM(C8:G8)` (horizontal) and says nothing about the row's role.
 6. **Signs are already applied** (expenses negative) — all totals are plain additions; no sign config needed.
 7. Codes have a trailing dot on level 1 (`1.`) and none below (`1.1`) — normalise to `1`, `1.1`.
@@ -183,8 +183,8 @@ data:
 columns:
   skip: ["Summe Spalten"]       # header texts to ignore
   types:                        # header text/regex → column_type
-    "^Elim": elimination
-    "^Konzern|^Gesamt": consolidated
+    "^Elim": consolidation
+    "^Konzern|^Gesamt": corporate_group
 hierarchy:
   code_regex: '^\s*(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:\.(\d+))?\.?\s+(.+?)\s*$'
   max_levels: 4
@@ -354,7 +354,7 @@ Mark `is_manual = true` when any of:
 
 Comment text could go into an extra `note` column.
 
-Implemented (`flatten`, defaults = `manual_detection` in §4.1): rule 1 applies to **entity columns** only — a constant (non-empty, no formula) cell is manual when most of its non-empty entity siblings in the same row are formulas (elimination / sum / consolidated columns are not compared; their constants are normal); rules 2 and 3 apply to every value column; fill colours compare case-insensitively (`FFFF00`, `FFC000` by default). The cell checked is the one the record's value comes from (the footer cell for `total_position = footer`). `convert` and `validate` print the manual cells with their reasons (`hardcoded`, `fill_color`, `comment`); the reference file has none.
+Implemented (`flatten`, defaults = `manual_detection` in §4.1): rule 1 applies to **entity columns** only — a constant (non-empty, no formula) cell is manual when most of its non-empty entity siblings in the same row are formulas (consolidation / sum / corporate_group columns are not compared; their constants are normal); rules 2 and 3 apply to every value column; fill colours compare case-insensitively (`FFFF00`, `FFC000` by default). The cell checked is the one the record's value comes from (the footer cell for `total_position = footer`). `convert` and `validate` print the manual cells with their reasons (`hardcoded`, `fill_color`, `comment`); the reference file has none.
 
 ---
 
@@ -377,8 +377,8 @@ Run after flattening; output a report (console summary + `--report report.csv`).
 | Entity header empty or duplicate | error |
 | Row count sanity: `value` rows = nodes × companies; `calc_component` rows = Σ components of all calc totals | error |
 | `calc_component` rows reference existing sections / calc totals; no cycles | error |
-| **Column totals** (horizontal sum check): consolidated column ≈ Σ entity + elimination columns, `sum` column ≈ Σ entity columns, per position (tolerance 0.5) | warning |
-| **Net zero**: positions matching `(?i)umlage\|allocation` (allocations, §2.3 #8) ≈ 0 in the consolidated column (else Σ entity + elimination) | warning |
+| **Column totals** (horizontal sum check): corporate_group column ≈ Σ entity + consolidation columns, `sum` column ≈ Σ entity columns, per position (tolerance 0.5) | warning |
+| **Net zero**: positions matching `(?i)umlage\|allocation` (allocations, §2.3 #8) ≈ 0 in the corporate_group column (else Σ entity + consolidation) | warning |
 | Cell values: `n/a`-like text, formula without cached value | warning |
 
 The rollup check is a nice by-product: it makes manual corrections that break the totals visible.
@@ -491,8 +491,9 @@ Optional: a Dremio view (VDS) per level for BI tools.
    **Decided:** signs already applied (§2.3 #6); per-node `sign` override via config (`hierarchy.signs`, §6) for sheets that show expenses positive.
 6. **Multiple sheets** (e.g. one per period or ACT/PLAN) in one workbook?
    **Decided (2026-11-28):** one sheet per run (`--sheet` / config, default = first sheet); other sheets ignored. Batch over files: M7.
-7. **Elimination/consolidated columns**: keep as `column_type` rows or drop?
+7. **Consolidation / group columns**: keep as `column_type` rows or drop?
    **Decided:** keep as rows with `column_type` (golden 162 = 27 × 6).
+   **Renamed (2026-12-08, user, v0.6.0):** `elimination` → `consolidation`, `consolidated` → `corporate_group` — the consolidation columns of a Spaltenreport (KapKo, SchuKo, A und E, Sonstiges) are consolidation entries, the group column is the corporate group. Configs with the old names still work (`config.columnTypeAliases`); the output carries the new ones.
 8. **Empty cells**: `NULL` vs `0` vs drop the record entirely (sparser file)?
    **Decided:** `value = NULL`, record kept (row count = nodes × columns).
 9. **"davon"-rows** (thereof positions): skip, or keep as nodes with `node_type = thereof` excluded from rollup check?
@@ -564,6 +565,6 @@ Implemented:
 - **Numbered totals below their children**: when a child creates a parent that a *later* row of the same statement carries (`codeIdx` lookahead), the parent is pending, not a gap; that row fills it (`closeTotal`: label, `Row`/`sort_order` and values of the total row, `total_position = footer`) and closes the section (a later child warns "appears after its parent was closed", a total row after other sections warns too).
 - **Flat sums** are calc totals by `calc_total_definitions` per statement (no formulas, so no derivation); an **empty list** declares a calc total without definition — an input line such as `Bereinigungen` that `bereinigtes EBITDA` builds on (`calc_formula` NULL, no value search, no warning). `configs/schema-tapete.yaml` holds the definitions read from the labels; the `calc_total` check confirms or refutes them on real values.
 - **Percentage rows**: `hierarchy.ratio_rows_regex` (default `(?i)^\s*in\s*%`) → `node_type = record_type = ratio`, attached to the position above like a thereof row (§9.9), `unit_factor = 1`, never in a rollup, calc total or column-total check; view `guv_ratio`.
-- **Header**: `columns.skip` / `columns.types` and the built-in classification also use the name row (a column without code is named and classified by it; `entity_code` = name); `KapKo`, `SchuKo`, `A und E` are recognised as `elimination`; blank spacer columns without values inside `value_cols` are left out (`Layout.EmptyCols`); `header.entity_code_check_row` warns per differing code (check `entity_header`); `header.group_rows` → `entity_groups` (group name = row label without `= 1`; member = non-zero number or `x`/`ja`/`yes`/`true`); `columns.expect[].name` pins the name row in a frozen config.
+- **Header**: `columns.skip` / `columns.types` and the built-in classification also use the name row (a column without code is named and classified by it; `entity_code` = name); `KapKo`, `SchuKo`, `A und E` are recognised as `consolidation`; blank spacer columns without values inside `value_cols` are left out (`Layout.EmptyCols`); `header.entity_code_check_row` warns per differing code (check `entity_header`); `header.group_rows` → `entity_groups` (group name = row label without `= 1`; member = non-zero number or `x`/`ja`/`yes`/`true`); `columns.expect[].name` pins the name row in a frozen config.
 
 Not done (possible next steps): cross-statement checks (`AKTIVA = PASSIVA`, GuV `Jahresüberschuss` = Bilanz `24.6`); linking breakdown blocks to the position they break down (`G4.5.` ↔ GuV `4.5`); reading the period from the sheet (`B7`).

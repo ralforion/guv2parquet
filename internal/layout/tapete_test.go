@@ -43,11 +43,11 @@ func TestTapeteColumns(t *testing.T) {
 		"C|entity|7101|Muster Holding|Teilkonzern Nord;Teilkonzern Süd",
 		"D|entity|7105|Muster Werk AG|Teilkonzern Süd",
 		"F|sum|SUMME|SUMME|",
-		"H|elimination|KapKo|KapKo|",
-		"I|elimination|Schuko|Schuko|",
-		"J|elimination|A und E|A und E|",
+		"H|consolidation|KapKo|KapKo|",
+		"I|consolidation|Schuko|Schuko|",
+		"J|consolidation|A und E|A und E|",
 		"K|entity|Sonstiges|Sonstiges|", // too generic for the built-in rules: columns.types
-		"L|consolidated|Gesamt-Konzern|Gesamt-Konzern|",
+		"L|corporate_group|Gesamt-Konzern|Gesamt-Konzern|",
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("value columns:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -61,14 +61,14 @@ func TestTapeteColumns(t *testing.T) {
 	}
 
 	// columns.types match the name row, too
-	ov.Types = []TypeRule{{Pattern: regexp.MustCompile(`(?i)^sonstiges$`), Type: Elimination}}
+	ov.Types = []TypeRule{{Pattern: regexp.MustCompile(`(?i)^sonstiges$`), Type: Consolidation}}
 	l, err = DetectWith(s, ov)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, vc := range l.ValueCols {
-		if vc.Letter == "K" && vc.Type != Elimination {
-			t.Errorf("Sonstiges = %s, want elimination", vc.Type)
+		if vc.Letter == "K" && vc.Type != Consolidation {
+			t.Errorf("Sonstiges = %s, want consolidation", vc.Type)
 		}
 	}
 }

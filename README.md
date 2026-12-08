@@ -70,7 +70,7 @@ Exit code is 0 unless something fails. **Inconsistent sheets still convert**: al
 
 Without a config everything is auto-detected (`inspect` shows it):
 
-- **Layout** — header row, code and text column (one cell `2.1 Text` or two columns), data rows, value columns. Header `BU 1 Industrie (PC 1000)` → `entity_code = PC 1000`, `entity_name = BU 1 Industrie`. Column types: `Eliminierung`/`Konsolidierung`/`KapKo`/`SchuKo`/`A und E` → `elimination`, `Gesamt`/`Konzern`/`Total` → `consolidated`, `Summe` → `sum`, else `entity`. A column without code in the header row (`SUMME`, `KapKo`, `Gesamt-Konzern` below a row of company codes) is named — and classified — by its name row; empty spacer columns inside `value_cols` are left out.
+- **Layout** — header row, code and text column (one cell `2.1 Text` or two columns), data rows, value columns. Header `BU 1 Industrie (PC 1000)` → `entity_code = PC 1000`, `entity_name = BU 1 Industrie`. Column types: `Eliminierung`/`Konsolidierung`/`KapKo`/`SchuKo`/`A und E` → `consolidation` (consolidation entries), `Gesamt`/`Konzern`/`Total` → `corporate_group` (the group = entities + consolidation), `Summe` → `sum` (Σ entities), else `entity`. A column without code in the header row (`SUMME`, `KapKo`, `Gesamt-Konzern` below a row of company codes) is named — and classified — by its name row; empty spacer columns inside `value_cols` are left out.
 - **Codes** — `1.` → `1`, `2.1.3`, Roman numerals and letters (`IV.`, `A.II`, `2.1.a`); a gap (`2.1.3` without `2.1`) creates a virtual parent with a warning; duplicates are errors. Other formats: `hierarchy.code_regex`.
 - **Totals below their children** — `2.1`, `2.2`, `2.3`, then `2 Immaterielle Vermögensgegenstände`: the numbered row after its positions is their total (`aggregate`, `total_position = footer`, its own row's values and `sort_order`), no gap.
 - **Aggregates vs. calculated totals** by their formulas in the entity columns (never the `Gesamt` column): `=C3+C4` sums its own children → `aggregate`; `=C8+C9+C12+C15` combines other level-1 rows → `calc_total`, whose signed components become `calc_component` rows. Without formulas (pasted values) the definition is found by **value search** across all entity columns (running total or ±combination of sections; ambiguous → warning).
@@ -120,7 +120,7 @@ One row per *(position × value column)* (`record_type = value`), one per "davon
 | `grouping_lvl1`..`grouping_lvl4`, `grouping_id` | SQL `GROUPING` semantics: `1` = level rolled up in this row; `grouping_id` = bitmask: `0` detail (also ragged leaves), `1`/`3`/`7` subtotal at level 3/2/1 (calc totals: `7`), `15` grand total |
 | `sort_order`, `total_position` | Excel row of the caption; `header`/`footer` = where an aggregate's values come from |
 | `record_type`, `calc_formula`, `calc_source`, `comp_*` | `value` / `calc_component` / `thereof` / `ratio`; readable definition `[EBITDA] - [6]`, source `formula` / `value_search` / `config`, components (`comp_seq`, `comp_type` `section`/`calc_total`, `comp_code`, `comp_sign` ±1) |
-| `entity_code`, `entity_name`, `column_type`, `entity_groups` | value column (NULL on `calc_component` rows); `entity_groups` = the entity's groups from `header.group_rows`, `;`-separated, NULL for none |
+| `entity_code`, `entity_name`, `column_type`, `entity_groups` | value column (NULL on `calc_component` rows); `column_type` = `entity` / `sum` (Σ entities) / `consolidation` (KapKo, SchuKo, A und E, IC elimination) / `corporate_group` (entities + consolidation); `entity_groups` = the entity's groups from `header.group_rows`, `;`-separated, NULL for none |
 | `value`, `value_raw` | `DECIMAL(38,2)` as displayed (see `unit_factor`; percent-formatted cells in percent), NULL for empty cells; original text when not cleanly numeric |
 | `unit_factor`, `currency`, `period`, `scenario` | metadata (`period` is a DATE) |
 | `is_formula`, `formula`, `is_manual`, `source_file`, `source_sheet`, `source_cell`, `load_ts` | audit trail — every number is traceable to its cell; `load_ts` is TIMESTAMP(MILLIS, UTC) |
@@ -248,7 +248,7 @@ Run by `convert` and `validate` (PLAN §6). The report CSV has the columns `seve
 | Severity | Checks |
 |---|---|
 | error | unique keys, consistent grouping flags, row counts, `calc_component` references and cycles, calc totals inside the hierarchy, Excel error values, empty/duplicate entity headers, values beyond DECIMAL(38,2) |
-| warning | **rollup** (aggregate ≈ Σ children), **column totals** (`Gesamt`/`Konzern` ≈ Σ entity + elimination columns, `Summe` ≈ Σ entity columns; not for percentage rows), **calc totals** (sheet ≈ recomputed definition), **net zero** (allocations like `Konzernumlagen` ≈ 0 in the group), hierarchy findings (parent gaps, footers, ambiguous definitions, rows between statements), entity codes that differ from `entity_code_check_row`, text in value cells, formulas without cached values |
+| warning | **rollup** (aggregate ≈ Σ children), **column totals** (`Gesamt`/`Konzern` ≈ Σ entity + consolidation columns, `Summe` ≈ Σ entity columns; not for percentage rows), **calc totals** (sheet ≈ recomputed definition), **net zero** (allocations like `Konzernumlagen` ≈ 0 in the group), hierarchy findings (parent gaps, footers, ambiguous definitions, rows between statements), entity codes that differ from `entity_code_check_row`, text in value cells, formulas without cached values |
 
 Keys and checks stay within a statement. Tolerance is 0.5 in the displayed unit. The rollup and sum checks are how manual corrections that break the totals become visible.
 
@@ -276,8 +276,8 @@ data:
   skip_hidden: false            # true: hidden rows/columns are left out
 columns:
   skip: ["Kommentar"]
-  types: {"^Elim": elimination, "^Konzern|^Gesamt": consolidated}
-  expect: [{col: H, header: Gesamt, type: consolidated}]   # + name: text in entity_name_row
+  types: {"^Elim": consolidation, "^Konzern|^Gesamt": corporate_group}   # entity | consolidation | corporate_group | sum
+  expect: [{col: H, header: Gesamt, type: corporate_group}]   # + name: text in entity_name_row
 # statements:                   # blocks with their own numbering (see above), instead of data.first_row
 #   - {name: GuV, first_row: 2, hierarchy: {calc_totals: [EBITDA]}}
 hierarchy:

@@ -32,7 +32,7 @@ type CellFormula struct {
 }
 
 // analyzeFormulas classifies every node by the formulas in its entity
-// columns (never elimination, sum or consolidated columns — the "Gesamt"
+// columns (never consolidation, sum or corporate_group columns — the "Gesamt"
 // column's horizontal SUM says nothing about the row) and turns numbered
 // level-1 leaves whose formulas combine other level-1 rows into calc totals.
 func (t *Tree) analyzeFormulas(sh *excel.Sheet, l *layout.Layout) {

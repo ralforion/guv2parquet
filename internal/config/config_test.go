@@ -74,7 +74,7 @@ func TestParseFull(t *testing.T) {
 	}
 	if ov.HeaderRow != 3 || ov.NameRow != 4 || ov.FirstRow != 6 || ov.LastRow != 0 || ov.Mode != layout.Split ||
 		ov.CodeCol != 1 || ov.TextCol != 2 || ov.FromCol != 3 || ov.ToCol != 17 || len(ov.Skip) != 1 ||
-		len(ov.Types) != 2 || ov.Types[0].Type != layout.Elimination || ov.Types[1].Pattern.String() != "^Konzern|^Gesamt" {
+		len(ov.Types) != 2 || ov.Types[0].Type != layout.Consolidation || ov.Types[1].Pattern.String() != "^Konzern|^Gesamt" {
 		t.Errorf("overrides = %+v", ov)
 	}
 	h, err := c.HierarchyOptions()
@@ -321,7 +321,7 @@ func TestFromDetectedRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := string(data)
-	for _, want := range []string{"# test\n# second line\n", "sheet: GuV", "value_cols: C:H", "header: Gesamt\n      type: consolidated",
+	for _, want := range []string{"# test\n# second line\n", "sheet: GuV", "value_cols: C:H", "header: Gesamt\n      type: corporate_group",
 		`7. EBITDA: ["+3. Gesamtleistung", "+4", "+5", "+6"]`, "unit_factor: 1"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("config lacks %q:\n%s", want, text)
@@ -331,7 +331,7 @@ func TestFromDetectedRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("written config does not parse: %v\n%s", err, text)
 	}
-	if len(back.Columns.Expect) != 6 || back.Columns.Expect[4].Type != "elimination" || len(back.Hierarchy.CalcTotalDefinitions) != 6 ||
+	if len(back.Columns.Expect) != 6 || back.Columns.Expect[4].Type != "consolidation" || len(back.Hierarchy.CalcTotalDefinitions) != 6 ||
 		back.Hierarchy.CalcTotalDefinitions[5].Name != "15. Jahresueberschuss" || back.Data.LastRow != 28 || len(back.Columns.Skip) != 0 {
 		t.Errorf("round trip = %+v", back)
 	}

@@ -6,13 +6,13 @@ Labels:      split, code column A, text column B
 Data rows:   2-28 (27 rows, ended by end of sheet)
 
 Value columns (6):
-  COL  TYPE          ENTITY_CODE  ENTITY_NAME      HEADER
-  C    entity        PC 1000      BU 1 Industrie   BU 1 Industrie (PC 1000)
-  D    entity        PC 2000      BU 2 Consumer    BU 2 Consumer (PC 2000)
-  E    entity        PC 3000      BU 3 Digital     BU 3 Digital (PC 3000)
-  F    entity        PC 9000      Corporate HQ     Corporate HQ (PC 9000)
-  G    elimination   PC 9999      IC-Eliminierung  IC-Eliminierung (PC 9999)
-  H    consolidated  Gesamt                        Gesamt
+  COL  TYPE             ENTITY_CODE  ENTITY_NAME      HEADER
+  C    entity           PC 1000      BU 1 Industrie   BU 1 Industrie (PC 1000)
+  D    entity           PC 2000      BU 2 Consumer    BU 2 Consumer (PC 2000)
+  E    entity           PC 3000      BU 3 Digital     BU 3 Digital (PC 3000)
+  F    entity           PC 9000      Corporate HQ     Corporate HQ (PC 9000)
+  G    consolidation    PC 9999      IC-Eliminierung  IC-Eliminierung (PC 9999)
+  H    corporate_group  Gesamt                        Gesamt
 
 Data rows (all):
   ROW  CODE  TEXT                                            C         D         E         F         G        H         FORMULA (C)

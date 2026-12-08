@@ -16,10 +16,10 @@ import (
 type ColumnType string
 
 const (
-	Entity       ColumnType = "entity"
-	Elimination  ColumnType = "elimination"
-	Consolidated ColumnType = "consolidated"
-	Sum          ColumnType = "sum"
+	Entity         ColumnType = "entity"
+	Consolidation  ColumnType = "consolidation"   // consolidation entries (KapKo, SchuKo, A und E, IC elimination)
+	CorporateGroup ColumnType = "corporate_group" // the group: entities + consolidation (Gesamt, Konzern)
+	Sum            ColumnType = "sum"
 )
 
 // LabelMode says whether code and text share one cell or sit in two columns.
@@ -99,9 +99,9 @@ var (
 	// ("Gesamtsumme", "Konzernwert") still match as prefixes.
 	// Consolidation entries of a "Spaltenreport" are eliminations, too:
 	// Kapital-, Schulden-, Aufwands- und Ertragskonsolidierung (KapKo, SchuKo, A und E).
-	eliminationRe  = regexp.MustCompile(`(?i)(^|[^\pL])(elim|konsolidierung|consolidation adj|kapko|schuko|kapitalkons|schuldenkons|aufwands-?\s*und\s*ertragskons|a\s*(und|&|\+)\s*e($|[^\pL]))`)
-	consolidatedRe = regexp.MustCompile(`(?i)(^|[^\pL])(gesamt|konzern|total|consolidated|group)`)
-	sumRe          = regexp.MustCompile(`(?i)(^|[^\pL])((zwischen)?summe|sum($|[^\pL]))`)
+	consolidationRe  = regexp.MustCompile(`(?i)(^|[^\pL])(elim|konsolidierung|consolidation adj|kapko|schuko|kapitalkons|schuldenkons|aufwands-?\s*und\s*ertragskons|a\s*(und|&|\+)\s*e($|[^\pL]))`)
+	corporateGroupRe = regexp.MustCompile(`(?i)(^|[^\pL])(gesamt|konzern|total|consolidated|group)`)
+	sumRe            = regexp.MustCompile(`(?i)(^|[^\pL])((zwischen)?summe|sum($|[^\pL]))`)
 )
 
 // looksLikeCode reports whether s is a position code alone ("1.", "2.1", "IV.")
@@ -135,14 +135,14 @@ func ParseHeader(h string) (code, name string) {
 	return h, ""
 }
 
-// ClassifyColumn derives the column type from the header text. Elimination
-// wins over consolidated ("Konzern-Eliminierung"), consolidated over sum.
+// ClassifyColumn derives the column type from the header text. Consolidation
+// wins over corporate_group ("Konzern-Eliminierung"), corporate_group over sum.
 func ClassifyColumn(header string) ColumnType {
 	switch {
-	case eliminationRe.MatchString(header):
-		return Elimination
-	case consolidatedRe.MatchString(header):
-		return Consolidated
+	case consolidationRe.MatchString(header):
+		return Consolidation
+	case corporateGroupRe.MatchString(header):
+		return CorporateGroup
 	case sumRe.MatchString(header):
 		return Sum
 	default:
