@@ -9,7 +9,7 @@ import (
 
 func TestWriteReportCSV(t *testing.T) {
 	rep := &Report{Findings: []Finding{
-		{Severity: Warning, Check: CheckRollup, Cell: "D2", Position: "1 Umsatz", Entity: "C200", Expected: "50.0000", Actual: "55.0000", Message: `aggregate ≠ Σ, "quoted", comma`},
+		{Severity: Warning, Check: CheckRollup, Cell: "D2", Position: "1 Umsatz", Entity: "C200", Expected: "50.00", Actual: "55.00", Message: `aggregate ≠ Σ, "quoted", comma`},
 		{Severity: Error, Check: CheckCellValue, Cell: "C6", Message: "Excel error value #REF!"},
 	}}
 	var buf bytes.Buffer
@@ -23,7 +23,7 @@ func TestWriteReportCSV(t *testing.T) {
 	want := [][]string{
 		ReportHeader,
 		{"error", "cell_value", "C6", "", "", "", "", "Excel error value #REF!"},
-		{"warning", "rollup", "D2", "1 Umsatz", "C200", "50.0000", "55.0000", `aggregate ≠ Σ, "quoted", comma`},
+		{"warning", "rollup", "D2", "1 Umsatz", "C200", "50.00", "55.00", `aggregate ≠ Σ, "quoted", comma`},
 	}
 	for i := range want {
 		if strings.Join(rows[i], "|") != strings.Join(want[i], "|") {

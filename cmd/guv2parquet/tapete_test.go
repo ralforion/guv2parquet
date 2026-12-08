@@ -150,11 +150,11 @@ func TestTapeteEndToEnd(t *testing.T) {
 	}
 	// a total below its children: its own row's values, total_position footer
 	r := find("Bilanz", "1 Liquide Mittel", "100")
-	if valueOf(r) != "110.0000" || deref(r.SourceCell) != "C8" || deref(r.TotalPosition) != "footer" || r.NodeType != "aggregate" || r.SortOrder != 8 {
+	if valueOf(r) != "110.00" || deref(r.SourceCell) != "C8" || deref(r.TotalPosition) != "footer" || r.NodeType != "aggregate" || r.SortOrder != 8 {
 		t.Errorf("Liquide Mittel = %s %v %v %s %d", valueOf(r), deref(r.SourceCell), deref(r.TotalPosition), r.NodeType, r.SortOrder)
 	}
 	// the same codes in another statement
-	if r := find("GuV", "1 Umsatzerlöse", "Gesamt-Konzern"); valueOf(r) != "1400.0000" || deref(r.SourceCell) != "J22" {
+	if r := find("GuV", "1 Umsatzerlöse", "Gesamt-Konzern"); valueOf(r) != "1400.00" || deref(r.SourceCell) != "J22" {
 		t.Errorf("Umsatzerlöse Konzern = %s %v", valueOf(r), deref(r.SourceCell))
 	}
 	if r := find("Aufriss G2", "1 Lizenzen", "200"); r.Depth != 1 || deref(r.ColumnType) != "entity" {
@@ -181,14 +181,14 @@ func TestTapeteEndToEnd(t *testing.T) {
 	}
 	// percentages: ratio rows of the position above, unit_factor 1
 	r = find("GuV", "in % vom Umsatz", "100")
-	if r.RecordType != model.RecordRatio || r.NodeType != "ratio" || r.UnitFactor != 1 || deref(r.Lvl1) != "5 EBITDA" || !r.IsLeaf || valueOf(r) != "0.5000" {
+	if r.RecordType != model.RecordRatio || r.NodeType != "ratio" || r.UnitFactor != 1 || deref(r.Lvl1) != "5 EBITDA" || !r.IsLeaf || valueOf(r) != "0.50" {
 		t.Errorf("ratio = %+v", r)
 	}
 	if r := find("GuV", "5 EBITDA", "100"); r.UnitFactor != 1000 || deref(r.CalcFormula) != "[4 Zwischensumme (1+2+3)] - [3]" {
 		t.Errorf("EBITDA = %d %v", r.UnitFactor, deref(r.CalcFormula))
 	}
 	// an input calc total: no formula, no components
-	if r := find("GuV", "Bereinigungen", "100"); r.NodeType != "calc_total" || r.CalcFormula != nil || deref(r.CalcSource) != "config" || valueOf(r) != "10.0000" {
+	if r := find("GuV", "Bereinigungen", "100"); r.NodeType != "calc_total" || r.CalcFormula != nil || deref(r.CalcSource) != "config" || valueOf(r) != "10.00" {
 		t.Errorf("Bereinigungen = %+v", r)
 	}
 	var stmts []string

@@ -77,7 +77,7 @@ func TestWriteParquetFormat(t *testing.T) {
 				t.Errorf("column %s is unsigned", field.Name())
 			}
 		case *format.DecimalType:
-			if field.Name() != "value" || v.Precision != 38 || v.Scale != 4 || field.Type().Kind() != parquet.FixedLenByteArray || field.Type().Length() != 16 {
+			if field.Name() != "value" || v.Precision != 38 || v.Scale != model.Scale || field.Type().Kind() != parquet.FixedLenByteArray || field.Type().Length() != 16 {
 				t.Errorf("decimal column %s = %v", field.Name(), field.Type())
 			}
 		case *format.TimestampType:

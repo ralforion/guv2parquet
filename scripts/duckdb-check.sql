@@ -13,7 +13,7 @@
 -- and inside a statement (Bilanz, GuV, … of one sheet; NULL without).
 
 -- 1. Types as Dremio expects them (PLAN §2.2, §8)
-SELECT CASE WHEN typeof(value)   = 'DECIMAL(38,4)'            THEN 'ok' ELSE error('value is ' || typeof(value) || ', want DECIMAL(38,4)') END AS value_type,
+SELECT CASE WHEN typeof(value)   = 'DECIMAL(38,2)'            THEN 'ok' ELSE error('value is ' || typeof(value) || ', want DECIMAL(38,2)') END AS value_type,
        CASE WHEN typeof(period)  = 'DATE'                     THEN 'ok' ELSE error('period is ' || typeof(period) || ', want DATE') END AS period_type,
        CASE WHEN typeof(load_ts) = 'TIMESTAMP WITH TIME ZONE' THEN 'ok' ELSE error('load_ts is ' || typeof(load_ts) || ', want TIMESTAMP (UTC)') END AS load_ts_type,
        CASE WHEN typeof(grouping_id) = 'INTEGER' AND typeof(comp_sign) = 'INTEGER' THEN 'ok' ELSE error('grouping_id / comp_sign are not INTEGER') END AS int_types

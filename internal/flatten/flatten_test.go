@@ -79,19 +79,19 @@ func TestFlattenReferenceGoldenFacts(t *testing.T) {
 	}
 	// golden values, column Gesamt
 	for _, g := range []struct{ lvl1, want string }{
-		{"1. Umsatzerloese", "23705000.0000"},
-		{"3. Gesamtleistung", "24220000.0000"},
-		{"7. EBITDA", "6855000.0000"},
-		{"9. EBIT", "3265000.0000"},
-		{"13. EBT", "1995000.0000"},
-		{"15. Jahresueberschuss", "1396500.0000"},
+		{"1. Umsatzerloese", "23705000.00"},
+		{"3. Gesamtleistung", "24220000.00"},
+		{"7. EBITDA", "6855000.00"},
+		{"9. EBIT", "3265000.00"},
+		{"13. EBT", "1995000.00"},
+		{"15. Jahresueberschuss", "1396500.00"},
 	} {
 		if got := val(find(t, res.Records, g.lvl1, "Gesamt")); got != g.want {
 			t.Errorf("%s Gesamt = %s, want %s", g.lvl1, got, g.want)
 		}
 	}
 	elim := find(t, res.Records, "7. EBITDA", "PC 9999")
-	if val(elim) != "0.0000" || str(elim.ColumnType) != "elimination" {
+	if val(elim) != "0.00" || str(elim.ColumnType) != "elimination" {
 		t.Errorf("IC-Eliminierung EBITDA = %s (%s), want 0 elimination", val(elim), str(elim.ColumnType))
 	}
 	e := find(t, res.Records, "7. EBITDA", "PC 1000")
@@ -107,7 +107,7 @@ func TestFlattenReferenceGoldenFacts(t *testing.T) {
 		"calc_formula":  {str(e.CalcFormula), "[3. Gesamtleistung] + [4] + [5] + [6]"},
 		"calc_source":   {str(e.CalcSource), "formula"},
 		"entity":        {str(e.EntityCode) + "|" + str(e.EntityName), "PC 1000|BU 1 Industrie"},
-		"value":         {val(e), "4140000.0000"},
+		"value":         {val(e), "4140000.00"},
 		"formula":       {fmt.Sprint(e.IsFormula, " ", str(e.Formula)), "true C8+C9+C12+C15"},
 		"source":        {e.SourceFile + "!" + e.SourceSheet + "!" + str(e.SourceCell), "GuV_Beispiel.xlsx!GuV!C18"},
 		"meta":          {fmt.Sprint(e.UnitFactor, str(e.Currency), e.Scenario, model.DateFromDays(*e.Period).Format("2006-01-02")), "1EURACT2026-10-31"},
@@ -126,7 +126,7 @@ func TestFlattenReferenceGoldenFacts(t *testing.T) {
 		}
 		switch str(r.Lvl2) {
 		case "4.1 Roh-, Hilfs- und Betriebsstoffe / Wareneinsatz":
-			if r.GroupingID != 0 || !r.IsLeaf || str(r.Lvl1) != "4. Materialaufwand" || str(r.Lvl2Code) != "4.1" || r.Lvl3 != nil || val(r) != "-7250000.0000" {
+			if r.GroupingID != 0 || !r.IsLeaf || str(r.Lvl1) != "4. Materialaufwand" || str(r.Lvl2Code) != "4.1" || r.Lvl3 != nil || val(r) != "-7250000.00" {
 				t.Errorf("4.1 record = %+v", r)
 			}
 		case "<nil>":
@@ -188,22 +188,22 @@ func TestFlattenSynthetic(t *testing.T) {
 			r.GroupingID, r.IsLeaf, val(r), str(r.SourceCell), r.PositionName, str(r.ValueRaw)))
 	}
 	want := []string{
-		"value|aggregate|1 Umsatz|C100|footer|g7|leaf=false|100.0000|C6|Umsatz|raw=<nil>",
-		"value|aggregate|1 Umsatz|Gesamt|footer|g7|leaf=false|100.0000|D6|Umsatz|raw=<nil>",
-		"value|leaf|1 Umsatz>1.1 Inland|C100|<nil>|g0|leaf=true|60.0000|C3|Inland|raw=<nil>",
+		"value|aggregate|1 Umsatz|C100|footer|g7|leaf=false|100.00|C6|Umsatz|raw=<nil>",
+		"value|aggregate|1 Umsatz|Gesamt|footer|g7|leaf=false|100.00|D6|Umsatz|raw=<nil>",
+		"value|leaf|1 Umsatz>1.1 Inland|C100|<nil>|g0|leaf=true|60.00|C3|Inland|raw=<nil>",
 		"value|leaf|1 Umsatz>1.1 Inland|Gesamt|<nil>|g0|leaf=true|NULL|D3|Inland|raw=<nil>",
-		"thereof|thereof|1 Umsatz>1.1 Inland>davon IC|C100|<nil>|g0|leaf=true|6.0000|C4|davon IC|raw=<nil>",
-		"thereof|thereof|1 Umsatz>1.1 Inland>davon IC|Gesamt|<nil>|g0|leaf=true|6.0000|D4|davon IC|raw=<nil>",
+		"thereof|thereof|1 Umsatz>1.1 Inland>davon IC|C100|<nil>|g0|leaf=true|6.00|C4|davon IC|raw=<nil>",
+		"thereof|thereof|1 Umsatz>1.1 Inland>davon IC|Gesamt|<nil>|g0|leaf=true|6.00|D4|davon IC|raw=<nil>",
 		"value|leaf|1 Umsatz>1.2 Ausland|C100|<nil>|g0|leaf=true|NULL|C5|Ausland|raw=#REF!",
-		"value|leaf|1 Umsatz>1.2 Ausland|Gesamt|<nil>|g0|leaf=true|40.0000|D5|Ausland|raw=<nil>",
+		"value|leaf|1 Umsatz>1.2 Ausland|Gesamt|<nil>|g0|leaf=true|40.00|D5|Ausland|raw=<nil>",
 		"value|aggregate|2|C100|header|g7|leaf=false|NULL|<nil>|2|raw=<nil>",
 		"value|aggregate|2|Gesamt|header|g7|leaf=false|NULL|<nil>|2|raw=<nil>",
 		"value|aggregate|2>2.1|C100|header|g3|leaf=false|NULL|<nil>|2.1|raw=<nil>",
 		"value|aggregate|2>2.1|Gesamt|header|g3|leaf=false|NULL|<nil>|2.1|raw=<nil>",
 		"value|leaf|2>2.1>2.1.1 Roh|C100|<nil>|g0|leaf=true|NULL|C7|Roh|raw=n/a",
-		"value|leaf|2>2.1>2.1.1 Roh|Gesamt|<nil>|g0|leaf=true|-1234.0000|D7|Roh|raw=(1.234)",
-		"value|grand_total||C100|<nil>|g15|leaf=false|99.0000|C8|Jahresergebnis|raw=<nil>",
-		"value|grand_total||Gesamt|<nil>|g15|leaf=false|99.0000|D8|Jahresergebnis|raw=<nil>",
+		"value|leaf|2>2.1>2.1.1 Roh|Gesamt|<nil>|g0|leaf=true|-1234.00|D7|Roh|raw=(1.234)",
+		"value|grand_total||C100|<nil>|g15|leaf=false|99.00|C8|Jahresergebnis|raw=<nil>",
+		"value|grand_total||Gesamt|<nil>|g15|leaf=false|99.00|D8|Jahresergebnis|raw=<nil>",
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("records:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -275,22 +275,22 @@ func TestFlattenComputedAndFooterSort(t *testing.T) {
 		got = append(got, fmt.Sprintf("%s|%s|%s|sort %d|%s|cell %s", strings.Join(levels(r), ">"), str(r.EntityCode), val(r), r.SortOrder, str(r.TotalPosition), str(r.SourceCell)))
 	}
 	want := []string{
-		"1 Umsatz|C100|60.0000|sort 4|footer|cell C4",
-		"1 Umsatz|C200|30.0000|sort 4|footer|cell D4",
-		"1 Umsatz>1.1 Inland|C100|60.0000|sort 3|<nil>|cell C3",
-		"1 Umsatz>1.1 Inland|C200|30.0000|sort 3|<nil>|cell D3",
-		"2 Material|C100|-15.0000|sort 5|computed|cell <nil>",
+		"1 Umsatz|C100|60.00|sort 4|footer|cell C4",
+		"1 Umsatz|C200|30.00|sort 4|footer|cell D4",
+		"1 Umsatz>1.1 Inland|C100|60.00|sort 3|<nil>|cell C3",
+		"1 Umsatz>1.1 Inland|C200|30.00|sort 3|<nil>|cell D3",
+		"2 Material|C100|-15.00|sort 5|computed|cell <nil>",
 		"2 Material|C200|NULL|sort 5|computed|cell <nil>",
-		"2 Material>2.1 Roh|C100|-10.0000|sort 6|<nil>|cell C6",
+		"2 Material>2.1 Roh|C100|-10.00|sort 6|<nil>|cell C6",
 		"2 Material>2.1 Roh|C200|NULL|sort 6|<nil>|cell D6",
-		"2 Material>2.2 Fremd|C100|-5.0000|sort 7|<nil>|cell C7",
+		"2 Material>2.2 Fremd|C100|-5.00|sort 7|<nil>|cell C7",
 		"2 Material>2.2 Fremd|C200|NULL|sort 7|<nil>|cell D7",
-		"3|C100|7.0000|sort 8|computed|cell <nil>",
-		"3|C200|1.0000|sort 8|computed|cell <nil>",
-		"3>3.1|C100|7.0000|sort 8|computed|cell <nil>",
-		"3>3.1|C200|1.0000|sort 8|computed|cell <nil>",
-		"3>3.1>3.1.1 Lücke|C100|7.0000|sort 8|<nil>|cell C8",
-		"3>3.1>3.1.1 Lücke|C200|1.0000|sort 8|<nil>|cell D8",
+		"3|C100|7.00|sort 8|computed|cell <nil>",
+		"3|C200|1.00|sort 8|computed|cell <nil>",
+		"3>3.1|C100|7.00|sort 8|computed|cell <nil>",
+		"3>3.1|C200|1.00|sort 8|computed|cell <nil>",
+		"3>3.1>3.1.1 Lücke|C100|7.00|sort 8|<nil>|cell C8",
+		"3>3.1>3.1.1 Lücke|C200|1.00|sort 8|<nil>|cell D8",
 	}
 	checkRecords(t, got, want)
 }

@@ -311,7 +311,7 @@ func (v *validator) cellValues() {
 		case flatten.StatusError:
 			f.Severity, f.Message = Error, fmt.Sprintf("Excel error value %s", is.Raw)
 		case flatten.StatusOverflow:
-			f.Severity, f.Message = Error, fmt.Sprintf("%s exceeds DECIMAL(38,4)", is.Raw)
+			f.Severity, f.Message = Error, fmt.Sprintf("%s exceeds DECIMAL(38,2)", is.Raw)
 		case flatten.StatusMissingCache:
 			f.Severity, f.Message = Warning, "formula without cached value (open and save the file in Excel); value NULL"
 		default:

@@ -371,3 +371,51 @@ func TestSparseStorage(t *testing.T) {
 		}
 	}
 }
+
+// Percent formats: Excel shows the stored fraction × 100. A quoted "%" is
+// literal text, not a percentage.
+func TestPercentFormats(t *testing.T) {
+	f := excelize.NewFile()
+	defer f.Close()
+	const s = "Sheet1"
+	formats := []struct {
+		ref    string
+		style  excelize.Style
+		wantPc bool
+	}{
+		{"A1", excelize.Style{NumFmt: 9}, true},  // 0%
+		{"A2", excelize.Style{NumFmt: 10}, true}, // 0.00%
+		{"A3", excelize.Style{CustomNumFmt: ptr("#,##0.0 %")}, true},
+		{"A4", excelize.Style{CustomNumFmt: ptr(`0.00 "%"`)}, false},
+		{"A5", excelize.Style{CustomNumFmt: ptr(`#,##0;[Red]-#,##0`)}, false},
+		{"A6", excelize.Style{NumFmt: 4}, false}, // #,##0.00
+		{"A7", excelize.Style{CustomNumFmt: ptr(`0.0\%`)}, false},
+	}
+	for _, ft := range formats {
+		id, err := f.NewStyle(&ft.style)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := f.SetCellValue(s, ft.ref, 0.4524); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.SetCellStyle(s, ft.ref, ft.ref, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p := filepath.Join(t.TempDir(), "pct.xlsx")
+	if err := f.SaveAs(p); err != nil {
+		t.Fatal(err)
+	}
+	sh, err := Load(p, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, ft := range formats {
+		if c := sh.Cell(i+1, 1); c.Style.Percent != ft.wantPc {
+			t.Errorf("%s (%+v): Percent = %v, want %v", ft.ref, ft.style, c.Style.Percent, ft.wantPc)
+		}
+	}
+}
+
+func ptr(s string) *string { return &s }

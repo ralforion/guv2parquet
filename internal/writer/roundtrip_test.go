@@ -79,11 +79,11 @@ func TestRoundTrip(t *testing.T) {
 		if r.Period != nil && *r.Period != 20757 {
 			t.Fatalf("period stored as %d days, want 20757 (2026-10-31)", *r.Period)
 		}
-		if r.Value != nil && model.DecimalFromBytes16(*r.Value).String() == "-1234.5678" {
+		if r.Value != nil && model.DecimalFromBytes16(*r.Value).String() == "-1234.57" {
 			neg = true
 		}
 		if r.Lvl1 != nil && *r.Lvl1 == "7. EBITDA" && r.EntityCode != nil && *r.EntityCode == "Gesamt" && r.Value != nil &&
-			model.DecimalFromBytes16(*r.Value).String() == "6855000.0000" {
+			model.DecimalFromBytes16(*r.Value).String() == "6855000.00" {
 			ebitda = true
 		}
 	}

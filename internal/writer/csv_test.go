@@ -52,7 +52,7 @@ func TestWriteCSV(t *testing.T) {
 	want := map[string]string{
 		"lvl1": "4. Materialaufwand", "lvl2_code": "4.1", "lvl3": "", "position_code": "",
 		"position_name": `Roh-, Hilfs- "und" Betriebsstoffe`, "depth": "2", "is_leaf": "true",
-		"grouping_id": "0", "value": "-7250000.5000", "value_raw": "(7.250.000,5)", "unit_factor": "1000",
+		"grouping_id": "0", "value": "-7250000.50", "value_raw": "(7.250.000,5)", "unit_factor": "1000",
 		"period": "2026-10-31", "is_manual": "false", "source_file": "a,b.xlsx",
 		"load_ts": "2026-11-28T20:30:15.123Z", "comp_seq": "",
 	}

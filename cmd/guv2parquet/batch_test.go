@@ -76,7 +76,7 @@ func TestConvertBatchPerFile(t *testing.T) {
 		t.Errorf("stdout = %q", stdout)
 	}
 	recs, err := parquet.ReadFile[model.Record](filepath.Join(out, "GuV_2026-10.parquet"))
-	if err != nil || len(recs) != 4 || recs[0].SourceFile != "GuV_2026-10.xlsx" || model.DecimalFromBytes16(*recs[0].Value).String() != "101.0000" {
+	if err != nil || len(recs) != 4 || recs[0].SourceFile != "GuV_2026-10.xlsx" || model.DecimalFromBytes16(*recs[0].Value).String() != "101.00" {
 		t.Errorf("GuV_2026-10.parquet: %d records, %v", len(recs), err)
 	}
 }

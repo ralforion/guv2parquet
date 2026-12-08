@@ -67,7 +67,8 @@ type Style struct {
 	FillColor string // RRGGBB upper-case of the pattern/gradient fill; "" = no fill
 	Indent    int    // alignment indent level
 	Border    Borders
-	NumFmt    int // built-in number format id
+	NumFmt    int  // built-in number format id
+	Percent   bool // the number format shows a percentage ("0%", "0.00%", "#,##0.0 %"): Excel shows the value × 100
 }
 
 // Cell is one worksheet cell. Row and Col are 1-based.
@@ -415,8 +416,42 @@ func (r *sheetReader) style(id int) (Style, error) {
 		}
 	}
 	st.NumFmt = xs.NumFmt
+	st.Percent = isPercentFormat(xs.NumFmt, xs.CustomNumFmt)
 	r.styles[id] = st
 	return st, nil
+}
+
+// isPercentFormat: built-in formats 9 ("0%") and 10 ("0.00%"), or a custom
+// format code with a % outside quoted text, escapes and [..] sections.
+func isPercentFormat(id int, custom *string) bool {
+	if id == 9 || id == 10 {
+		return true
+	}
+	if custom == nil {
+		return false
+	}
+	code := *custom
+	if i := strings.Index(code, ";"); i >= 0 { // the positive section decides
+		code = code[:i]
+	}
+	quoted, bracket := false, false
+	for i := 0; i < len(code); i++ {
+		switch c := code[i]; {
+		case quoted:
+			quoted = c != '"'
+		case bracket:
+			bracket = c != ']'
+		case c == '"':
+			quoted = true
+		case c == '[':
+			bracket = true
+		case c == '\\' || c == '_' || c == '*':
+			i++ // escaped / spacing / fill character
+		case c == '%':
+			return true
+		}
+	}
+	return false
 }
 
 // borderStyles mirrors excelize's border style index → OOXML name.

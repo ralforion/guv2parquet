@@ -9,9 +9,10 @@ import (
 	"strings"
 )
 
-// DECIMAL(38,4) of the value column (PLAN §2.2, decided §9.3).
+// DECIMAL(38,2) of the value column (PLAN §2.2, decided §9.3): the cent, as
+// Excel shows amounts.
 const (
-	Scale     = 4
+	Scale     = 2
 	Precision = 38
 )
 
@@ -28,10 +29,10 @@ const maxExponent = 400
 // Decimal errors.
 var (
 	ErrNotANumber = errors.New("not a number")
-	ErrOverflow   = errors.New("number exceeds DECIMAL(38,4)")
+	ErrOverflow   = errors.New("number exceeds DECIMAL(38,2)")
 )
 
-// Decimal is an exact DECIMAL(38,4) value: the unscaled integer value × 10^-4.
+// Decimal is an exact DECIMAL(38,2) value: the unscaled integer value × 10^-Scale.
 // It is immutable; the zero value is 0.
 type Decimal struct {
 	u *big.Int // never mutated after construction; nil = 0
@@ -40,8 +41,13 @@ type Decimal struct {
 // ParseDecimal parses a plain number as Excel stores it in a cell
 // ("12050000", "-0.30000000000000004", "1.2345E-5") exactly, without a
 // float64 detour, and rounds half away from zero (Excel ROUND semantics) to
-// 4 decimals: "2.00005" → 2.0001, "1234.5600000000001" → 1234.5600.
-func ParseDecimal(s string) (Decimal, error) {
+// 2 decimals: "2.005" → 2.01, "1234.5600000000001" → 1234.56.
+func ParseDecimal(s string) (Decimal, error) { return ParseDecimalShifted(s, 0) }
+
+// ParseDecimalShifted parses s like ParseDecimal after moving the decimal
+// point by shift places (2 = × 100: a fraction as percentage), before
+// rounding — so "0.45238095" with shift 2 is 45.24, not 45.00.
+func ParseDecimalShifted(s string, shift int) (Decimal, error) {
 	s = strings.TrimSpace(s)
 	m := numberRe.FindStringSubmatch(s)
 	if m == nil {
@@ -55,6 +61,9 @@ func ParseDecimal(s string) (Decimal, error) {
 	r, ok := new(big.Rat).SetString(s)
 	if !ok {
 		return Decimal{}, fmt.Errorf("%w: %q", ErrNotANumber, s)
+	}
+	if shift > 0 {
+		r.Mul(r, new(big.Rat).SetInt(new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(shift)), nil)))
 	}
 	return fromRat(r)
 }
@@ -74,7 +83,7 @@ func DecimalFromInt(v int64) Decimal {
 	return Decimal{u: new(big.Int).Mul(big.NewInt(v), scaleFactor)}
 }
 
-// fromRat scales r by 10^4 and rounds half away from zero.
+// fromRat scales r by 10^Scale and rounds half away from zero.
 func fromRat(r *big.Rat) (Decimal, error) {
 	scaled := new(big.Rat).Mul(r, new(big.Rat).SetInt(scaleFactor))
 	num := new(big.Int).Abs(scaled.Num())
@@ -98,10 +107,10 @@ func (d Decimal) unscaled() *big.Int {
 	return d.u
 }
 
-// Unscaled returns a copy of the unscaled integer (value × 10^4).
+// Unscaled returns a copy of the unscaled integer (value × 10^Scale).
 func (d Decimal) Unscaled() *big.Int { return new(big.Int).Set(d.unscaled()) }
 
-// String formats with exactly 4 decimals: "-1234.5600", "0.0000".
+// String formats with exactly Scale (2) decimals: "-1234.56", "0.00".
 func (d Decimal) String() string {
 	u := d.unscaled()
 	abs := new(big.Int).Abs(u).String()
@@ -124,11 +133,11 @@ func (d Decimal) IsZero() bool { return d.Sign() == 0 }
 // Cmp compares d and e: -1, 0, +1.
 func (d Decimal) Cmp(e Decimal) int { return d.unscaled().Cmp(e.unscaled()) }
 
-// InRange reports whether d fits DECIMAL(38,4). Parsed values always do;
+// InRange reports whether d fits DECIMAL(38,2). Parsed values always do;
 // sums (Add, Sub) may not, so check before encoding a computed value.
 func (d Decimal) InRange() bool { return d.unscaled().CmpAbs(maxUnscaled) <= 0 }
 
-// Add returns d + e, exact; the result may exceed DECIMAL(38,4) (see InRange).
+// Add returns d + e, exact; the result may exceed DECIMAL(38,2) (see InRange).
 func (d Decimal) Add(e Decimal) Decimal {
 	return Decimal{u: new(big.Int).Add(d.unscaled(), e.unscaled())}
 }
@@ -151,8 +160,8 @@ func (d Decimal) Float64() float64 {
 }
 
 // Bytes16 encodes the unscaled value as 16-byte big-endian two's complement,
-// the FIXED_LEN_BYTE_ARRAY(16) representation of DECIMAL(38,4) in Parquet.
-// ok is false (and the bytes zero) when d exceeds DECIMAL(38,4): such a value
+// the FIXED_LEN_BYTE_ARRAY(16) representation of DECIMAL(38,2) in Parquet.
+// ok is false (and the bytes zero) when d exceeds DECIMAL(38,2): such a value
 // would wrap to a wrong number, or not fit 16 bytes at all.
 func (d Decimal) Bytes16() (out [16]byte, ok bool) {
 	if !d.InRange() {
@@ -179,7 +188,7 @@ func DecimalFromBytes16(b [16]byte) Decimal {
 }
 
 // Ptr16 returns a pointer to Bytes16, for the optional Parquet value column;
-// nil (NULL) when d exceeds DECIMAL(38,4) — callers report that via InRange.
+// nil (NULL) when d exceeds DECIMAL(38,2) — callers report that via InRange.
 func (d Decimal) Ptr16() *[16]byte {
 	b, ok := d.Bytes16()
 	if !ok {

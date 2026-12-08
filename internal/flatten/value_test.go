@@ -33,8 +33,10 @@ func TestParseCell(t *testing.T) {
 		raw    string
 		status ValueStatus
 	}{
-		{"cached number", excel.Cell{Kind: excel.KindNumber, Value: "12050000"}, de, "12050000.0000", "<nil>", StatusNumber},
-		{"float artefact", excel.Cell{Kind: excel.KindNumber, Value: "1234.5600000000001", Formula: "C3+C4"}, de, "1234.5600", "<nil>", StatusNumber},
+		{"cached number", excel.Cell{Kind: excel.KindNumber, Value: "12050000"}, de, "12050000.00", "<nil>", StatusNumber},
+		{"percent as shown", excel.Cell{Kind: excel.KindNumber, Value: "0.45238095238095238", Style: excel.Style{Percent: true}}, de, "45.24", "<nil>", StatusNumber},
+		{"fraction without percent format", excel.Cell{Kind: excel.KindNumber, Value: "0.45238095238095238"}, de, "0.45", "<nil>", StatusNumber},
+		{"float artefact", excel.Cell{Kind: excel.KindNumber, Value: "1234.5600000000001", Formula: "C3+C4"}, de, "1234.56", "<nil>", StatusNumber},
 		{"number overflow", excel.Cell{Kind: excel.KindNumber, Value: "1E+300"}, de, "NULL", "1E+300", StatusOverflow},
 		{"empty", excel.Cell{}, de, "NULL", "<nil>", StatusEmpty},
 		{"formula without cache", excel.Cell{Formula: "C3+C4"}, de, "NULL", "<nil>", StatusMissingCache},
@@ -43,14 +45,14 @@ func TestParseCell(t *testing.T) {
 		{"blank text", excel.Cell{Kind: excel.KindString, Value: "   "}, de, "NULL", "<nil>", StatusEmpty},
 		{"dash", excel.Cell{Kind: excel.KindString, Value: "-"}, de, "NULL", "-", StatusDash},
 		{"en dash", excel.Cell{Kind: excel.KindString, Value: " – "}, de, "NULL", " – ", StatusDash},
-		{"dash as zero", excel.Cell{Kind: excel.KindString, Value: "-"}, zero, "0.0000", "-", StatusDash},
+		{"dash as zero", excel.Cell{Kind: excel.KindString, Value: "-"}, zero, "0.00", "-", StatusDash},
 		{"n/a", excel.Cell{Kind: excel.KindString, Value: "n/a"}, de, "NULL", "n/a", StatusText},
-		{"plain text number", excel.Cell{Kind: excel.KindString, Value: "1234"}, de, "1234.0000", "<nil>", StatusNumberText},
-		{"negative plain text", excel.Cell{Kind: excel.KindString, Value: "-5"}, de, "-5.0000", "<nil>", StatusNumberText},
-		{"german", excel.Cell{Kind: excel.KindString, Value: "1.234,56"}, de, "1234.5600", "1.234,56", StatusNumberText},
-		{"parentheses", excel.Cell{Kind: excel.KindString, Value: "(1.234)"}, de, "-1234.0000", "(1.234)", StatusNumberText},
+		{"plain text number", excel.Cell{Kind: excel.KindString, Value: "1234"}, de, "1234.00", "<nil>", StatusNumberText},
+		{"negative plain text", excel.Cell{Kind: excel.KindString, Value: "-5"}, de, "-5.00", "<nil>", StatusNumberText},
+		{"german", excel.Cell{Kind: excel.KindString, Value: "1.234,56"}, de, "1234.56", "1.234,56", StatusNumberText},
+		{"parentheses", excel.Cell{Kind: excel.KindString, Value: "(1.234)"}, de, "-1234.00", "(1.234)", StatusNumberText},
 		{"text overflow", excel.Cell{Kind: excel.KindString, Value: "1e999"}, de, "NULL", "1e999", StatusOverflow},
-		{"english locale", excel.Cell{Kind: excel.KindString, Value: "1,234"}, en, "1234.0000", "1,234", StatusNumberText},
+		{"english locale", excel.Cell{Kind: excel.KindString, Value: "1,234"}, en, "1234.00", "1,234", StatusNumberText},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -92,12 +94,12 @@ func TestParseCellWorkbook(t *testing.T) {
 		value, raw string
 		status     ValueStatus
 	}{
-		{"-1396500.5000", "<nil>", StatusNumber},
-		{"-1234.5000", "(1.234,50)", StatusNumberText},
+		{"-1396500.50", "<nil>", StatusNumber},
+		{"-1234.50", "(1.234,50)", StatusNumberText},
 		{"NULL", "#REF!", StatusError},
 		{"NULL", "–", StatusDash},
 		{"NULL", "<nil>", StatusMissingCache},
-		{"0.3000", "<nil>", StatusNumber},
+		{"0.30", "<nil>", StatusNumber},
 	}
 	for i, w := range want {
 		cv := ParseCell(sh.Cell(i+1, 1), DefaultValueOptions())

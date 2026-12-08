@@ -23,7 +23,7 @@ const (
 // Record is one row of the flat output (PLAN §2.2), in column order. Pointer
 // fields are nullable; every column is flat (no nested types), there are no
 // unsigned ints, the timestamp is in milliseconds (Dremio-friendly), and
-// value is DECIMAL(38,4) as FIXED_LEN_BYTE_ARRAY(16) (use Decimal.Ptr16).
+// value is DECIMAL(38,2) as FIXED_LEN_BYTE_ARRAY(16) (use Decimal.Ptr16).
 type Record struct {
 	Statement *string `parquet:"statement,optional"` // block of the sheet (config statements: Bilanz, GuV, …); NULL without statements
 
@@ -67,7 +67,7 @@ type Record struct {
 	// order; NULL for none.
 	EntityGroups *string `parquet:"entity_groups,optional"`
 
-	Value    *[16]byte `parquet:"value,decimal(4:38),optional"`
+	Value    *[16]byte `parquet:"value,decimal(2:38),optional"` // scale = model.Scale (TestSchema)
 	ValueRaw *string   `parquet:"value_raw,optional"`
 
 	UnitFactor int32   `parquet:"unit_factor"`

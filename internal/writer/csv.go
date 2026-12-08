@@ -43,8 +43,8 @@ func CSVHeader() []string {
 }
 
 // WriteCSV writes records as CSV with a header row, for debugging and golden
-// files (PLAN §3, §11). NULL is an empty field; value is the DECIMAL(38,4)
-// text ("-1234.5600"); period (days) is YYYY-MM-DD; load_ts is RFC 3339 in UTC with
+// files (PLAN §3, §11). NULL is an empty field; value is the DECIMAL(38,2)
+// text ("-1234.56"); period (days) is YYYY-MM-DD; load_ts is RFC 3339 in UTC with
 // milliseconds.
 func WriteCSV(w io.Writer, recs []model.Record) error {
 	cw := csv.NewWriter(w)

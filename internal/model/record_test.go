@@ -69,7 +69,7 @@ func TestPointerHelpers(t *testing.T) {
 }
 
 // TestSchema checks the Parquet schema derived from the struct tags: column
-// order and names of PLAN §2.2, nullability, DECIMAL(38,4) as
+// order and names of PLAN §2.2, nullability, DECIMAL(38,2) as
 // FIXED_LEN_BYTE_ARRAY(16), DATE, TIMESTAMP(MILLIS, UTC), no unsigned ints.
 func TestSchema(t *testing.T) {
 	schema := parquet.SchemaOf(Record{})
@@ -110,9 +110,9 @@ func TestSchema(t *testing.T) {
 		byName[f.Name()] = f
 	}
 	v := byName["value"].Type()
-	if dt, ok := logical(byName["value"]).(*format.DecimalType); !ok || dt.Precision != 38 || dt.Scale != 4 ||
+	if dt, ok := logical(byName["value"]).(*format.DecimalType); !ok || dt.Precision != 38 || dt.Scale != Scale ||
 		v.Kind() != parquet.FixedLenByteArray || v.Length() != 16 {
-		t.Errorf("value type = %v (len %d), want DECIMAL(38,4) FIXED_LEN_BYTE_ARRAY(16)", v, v.Length())
+		t.Errorf("value type = %v (len %d), want DECIMAL(38,%d) FIXED_LEN_BYTE_ARRAY(16)", v, v.Length(), Scale)
 	}
 	if ts, ok := logical(byName["load_ts"]).(*format.TimestampType); !ok {
 		t.Errorf("load_ts type = %v, want TIMESTAMP", byName["load_ts"].Type())

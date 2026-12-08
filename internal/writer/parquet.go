@@ -17,7 +17,7 @@ const CreatedBy = "guv2parquet"
 
 // WriteParquet writes records as a Snappy-compressed Parquet file with the
 // flat schema of model.Record (PLAN §2.2, §8): one row group, value as
-// DECIMAL(38,4) in FIXED_LEN_BYTE_ARRAY(16), load_ts as TIMESTAMP(MILLIS,
+// DECIMAL(38,2) in FIXED_LEN_BYTE_ARRAY(16), load_ts as TIMESTAMP(MILLIS,
 // UTC), no unsigned ints, no nested types.
 func WriteParquet(w io.Writer, recs []model.Record) error {
 	pw := parquet.NewGenericWriter[model.Record](w,

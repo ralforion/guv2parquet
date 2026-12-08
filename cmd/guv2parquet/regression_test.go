@@ -65,13 +65,13 @@ func TestRegressionTextAmounts(t *testing.T) {
 		want []string
 	}{
 		{name: "text column", grid: [][]any{{"Position", "Company A", "Company B"}, {"1. Revenue", "100", 200}, {"2. Cost", "-50", -80}},
-			want: []string{"Revenue|Company A|100.0000", "Revenue|Company B|200.0000", "Cost|Company A|-50.0000", "Cost|Company B|-80.0000"}},
+			want: []string{"Revenue|Company A|100.00", "Revenue|Company B|200.00", "Cost|Company A|-50.00", "Cost|Company B|-80.00"}},
 		{name: "final total as text, explicit value_cols", cfg: "data: {value_cols: 'B:C'}\n",
 			grid: [][]any{{"Position", "Company A", "Company B"}, {"1. Revenue", 100, 200}, {"2. Cost", -50, -80}, {"EBITDA", "50", "120"}},
-			want: []string{"Revenue|Company A|100.0000", "Revenue|Company B|200.0000", "Cost|Company A|-50.0000", "Cost|Company B|-80.0000",
-				"EBITDA|Company A|50.0000", "EBITDA|Company B|120.0000"}},
+			want: []string{"Revenue|Company A|100.00", "Revenue|Company B|200.00", "Cost|Company A|-50.00", "Cost|Company B|-80.00",
+				"EBITDA|Company A|50.00", "EBITDA|Company B|120.00"}},
 		{name: "German formatted text", grid: [][]any{{"Position", "A"}, {"1. Umsatz", "1.234,56"}, {"2. Kosten", "(234,56)"}, {"EBIT", "1.000,00"}},
-			want: []string{"Umsatz|A|1234.5600", "Kosten|A|-234.5600", "EBIT|A|1000.0000"}},
+			want: []string{"Umsatz|A|1234.56", "Kosten|A|-234.56", "EBIT|A|1000.00"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -142,7 +142,7 @@ validation: {tolerance: "2"}
 	}
 	// the cost really is subtracted: -30 in output terms, and EBITDA = 1 - 2 as comp_sign
 	for _, r := range before {
-		if r.PositionName == "Cost" && r.RecordType == model.RecordValue && *r.EntityCode == "Company A" && valueOf(r) != "-30.0000" {
+		if r.PositionName == "Cost" && r.RecordType == model.RecordValue && *r.EntityCode == "Company A" && valueOf(r) != "-30.00" {
 			t.Errorf("cost = %s, want -30", valueOf(r))
 		}
 	}
@@ -155,18 +155,18 @@ func deref[T any](p *T) any {
 	return *p
 }
 
-// #6: a computed sum beyond DECIMAL(38,4) is an error — it wrapped to a
+// #6: a computed sum beyond DECIMAL(38,2) is an error — it wrapped to a
 // negative value (2 children) or panicked in math/big (4 children).
 func TestRegressionComputedOverflow(t *testing.T) {
 	for _, n := range []int{2, 4} {
 		t.Run(fmt.Sprint(n, " children"), func(t *testing.T) {
 			grid := [][]any{{"Position", "Company A"}, {"1. Aggregate", nil}}
 			for i := range n {
-				grid = append(grid, []any{fmt.Sprintf("1.%d Detail", i+1), 9e33})
+				grid = append(grid, []any{fmt.Sprintf("1.%d Detail", i+1), 9e35})
 			}
 			cfg := writeFile(t, "c.yaml", "hierarchy:\n  section_totals: {missing_values: sum_children}\n")
 			_, log, err := convertStrict(t, writeWorkbook(t, grid), cfg)
-			if err == nil || !strings.Contains(log, "computed sum of the children") || !strings.Contains(log, "exceeds DECIMAL(38,4)") {
+			if err == nil || !strings.Contains(log, "computed sum of the children") || !strings.Contains(log, "exceeds DECIMAL(38,2)") {
 				t.Fatalf("err = %v, want an overflow error\n%s", err, log)
 			}
 		})
@@ -482,7 +482,7 @@ func TestRegressionFreezeEmptyLists(t *testing.T) {
 // override for "a." must not hit "A.".
 func TestRegressionCaseSensitiveCodes(t *testing.T) {
 	in := writeWorkbook(t, [][]any{{"Position", "Company A"}, {"A. Revenue", 100}, {"a. Cost", 30}})
-	for _, tt := range []struct{ ref, want string }{{"'a.'", "Revenue=100.0000 Cost=-30.0000"}, {"'A'", "Revenue=-100.0000 Cost=30.0000"}} {
+	for _, tt := range []struct{ ref, want string }{{"'a.'", "Revenue=100.00 Cost=-30.00"}, {"'A'", "Revenue=-100.00 Cost=30.00"}} {
 		cfg := writeFile(t, "c.yaml", "hierarchy:\n  signs: {"+tt.ref+": -1}\n")
 		recs, log, err := convertStrict(t, in, cfg)
 		if err != nil {
@@ -541,7 +541,7 @@ func TestRegressionFooterRangeWithUnlabelledAmount(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, log)
 	}
-	if !strings.Contains(render(recs), "value|Operating result|calc_total|Company A|60.0000") {
+	if !strings.Contains(render(recs), "value|Operating result|calc_total|Company A|60.00") {
 		t.Errorf("Operating result is gone:\n%s\n%s", render(recs), log)
 	}
 }

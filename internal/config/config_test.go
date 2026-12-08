@@ -97,7 +97,7 @@ func TestParseFull(t *testing.T) {
 		t.Errorf("manual = %+v", m)
 	}
 	vo, err := c.ValidateOptions()
-	if err != nil || vo.Tolerance.String() != "1.5000" || vo.NetZero != nil {
+	if err != nil || vo.Tolerance.String() != "1.50" || vo.NetZero != nil {
 		t.Errorf("validate options = %+v, %v", vo, err)
 	}
 	if p := c.Period(); p == nil || p.Format("2006-01-02") != "2026-10-31" || c.Meta.UnitFactor != 1000 || c.Meta.Currency != "EUR" || c.Meta.Scenario != "PLAN" {

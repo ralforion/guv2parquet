@@ -38,7 +38,7 @@ On the reference file `testdata/GuV_Beispiel.xlsx`:
 ```
 $ guv2parquet convert --in testdata/GuV_Beispiel.xlsx --out out/guv.parquet --period 2026-10-31 --report out/report.csv
 guv2parquet 0.4.1  (c) 2026, RALFORION d.o.o.
-level=WARN msg="allocations should net to 0 in the group, but Gesamt = -920000.0000" check=net_zero cell=H23 position="10. Konzernumlagen (CO)" entity=Gesamt expected=0.0000 actual=-920000.0000
+level=WARN msg="allocations should net to 0 in the group, but Gesamt = -920000.00" check=net_zero cell=H23 position="10. Konzernumlagen (CO)" entity=Gesamt expected=0.00 actual=-920000.00
 wrote out/guv.parquet: 176 records (162 value, 14 calc_component, 0 thereof) from GuV_Beispiel.xlsx, sheet GuV
 manual corrections: none detected
 validation: 0 errors, 1 warnings (rollup 0, column_total 0, calc_total 0)
@@ -75,7 +75,7 @@ Without a config everything is auto-detected (`inspect` shows it):
 - **Totals below their children** — `2.1`, `2.2`, `2.3`, then `2 Immaterielle Vermögensgegenstände`: the numbered row after its positions is their total (`aggregate`, `total_position = footer`, its own row's values and `sort_order`), no gap.
 - **Aggregates vs. calculated totals** by their formulas in the entity columns (never the `Gesamt` column): `=C3+C4` sums its own children → `aggregate`; `=C8+C9+C12+C15` combines other level-1 rows → `calc_total`, whose signed components become `calc_component` rows. Without formulas (pasted values) the definition is found by **value search** across all entity columns (running total or ±combination of sections; ambiguous → warning).
 - **Unnumbered rows** — configured calc totals (`Rohergebnis`, `EBITDA`, …), the grand total (`Jahresergebnis`), **totals at the end of a section** (`Summe 2.1`, `Total Materialaufwand`, `** Materialaufwand`, a `SUM()` over the section, or position + value check; the footer's values become the section's values), **"davon" rows** (`davon …`, `nachrichtlich …` → `record_type = thereof`, never part of a rollup) and **percentage rows** (`in %`, `in % vom Umsatz` → `record_type = ratio` below the position above them, `unit_factor` 1, never summed).
-- **Values** are read from Excel's cached values and stored as exact `DECIMAL(38,4)` (the cached text is parsed without a float detour and rounded half away from zero, like Excel `ROUND`). Numbers stored as text (`1.234,56`, `(1.234)`, `1.234-`) are parsed, `-` → NULL, `#REF!` etc. → NULL + `value_raw` + error.
+- **Values** are read from Excel's cached values and stored as exact `DECIMAL(38,2)` — the cent, as Excel shows amounts (the cached text is parsed without a float detour and rounded half away from zero, like Excel `ROUND`: `1234.5600000000001` → `1234.56`, `2.005` → `2.01`). Cells with a percent format are stored as Excel shows them: `0.4524` formatted `0.00%` → `45.24`. Numbers stored as text (`1.234,56`, `(1.234)`, `1.234-`) are parsed, `-` → NULL, `#REF!` etc. → NULL + `value_raw` + error.
 - **Manual corrections** (`is_manual`) — a constant among formulas in the same row (entity columns), a yellow/orange fill, or a cell comment.
 
 ## Several statements in one sheet (consolidation column reports)
@@ -121,7 +121,7 @@ One row per *(position × value column)* (`record_type = value`), one per "davon
 | `sort_order`, `total_position` | Excel row of the caption; `header`/`footer` = where an aggregate's values come from |
 | `record_type`, `calc_formula`, `calc_source`, `comp_*` | `value` / `calc_component` / `thereof` / `ratio`; readable definition `[EBITDA] - [6]`, source `formula` / `value_search` / `config`, components (`comp_seq`, `comp_type` `section`/`calc_total`, `comp_code`, `comp_sign` ±1) |
 | `entity_code`, `entity_name`, `column_type`, `entity_groups` | value column (NULL on `calc_component` rows); `entity_groups` = the entity's groups from `header.group_rows`, `;`-separated, NULL for none |
-| `value`, `value_raw` | `DECIMAL(38,4)` as displayed (see `unit_factor`), NULL for empty cells; original text when not cleanly numeric |
+| `value`, `value_raw` | `DECIMAL(38,2)` as displayed (see `unit_factor`; percent-formatted cells in percent), NULL for empty cells; original text when not cleanly numeric |
 | `unit_factor`, `currency`, `period`, `scenario` | metadata (`period` is a DATE) |
 | `is_formula`, `formula`, `is_manual`, `source_file`, `source_sheet`, `source_cell`, `load_ts` | audit trail — every number is traceable to its cell; `load_ts` is TIMESTAMP(MILLIS, UTC) |
 
@@ -228,7 +228,7 @@ PIVOT (SELECT source_file, period, scenario, statement, lvl1, sort_order, entity
 ON entity_code USING sum(value)
 ORDER BY source_file, period, scenario, sort_order;
 
--- types as written: value DECIMAL(38,4), period DATE, load_ts TIMESTAMP WITH TIME ZONE
+-- types as written: value DECIMAL(38,2), period DATE, load_ts TIMESTAMP WITH TIME ZONE
 DESCRIBE guv;
 ```
 
@@ -247,7 +247,7 @@ Run by `convert` and `validate` (PLAN §6). The report CSV has the columns `seve
 
 | Severity | Checks |
 |---|---|
-| error | unique keys, consistent grouping flags, row counts, `calc_component` references and cycles, calc totals inside the hierarchy, Excel error values, empty/duplicate entity headers, values beyond DECIMAL(38,4) |
+| error | unique keys, consistent grouping flags, row counts, `calc_component` references and cycles, calc totals inside the hierarchy, Excel error values, empty/duplicate entity headers, values beyond DECIMAL(38,2) |
 | warning | **rollup** (aggregate ≈ Σ children), **column totals** (`Gesamt`/`Konzern` ≈ Σ entity + elimination columns, `Summe` ≈ Σ entity columns; not for percentage rows), **calc totals** (sheet ≈ recomputed definition), **net zero** (allocations like `Konzernumlagen` ≈ 0 in the group), hierarchy findings (parent gaps, footers, ambiguous definitions, rows between statements), entity codes that differ from `entity_code_check_row`, text in value cells, formulas without cached values |
 
 Keys and checks stay within a statement. Tolerance is 0.5 in the displayed unit. The rollup and sum checks are how manual corrections that break the totals become visible.
@@ -326,7 +326,7 @@ internal/excel/       workbook loader: cached values, formulas, styles, comments
 internal/layout/      header / label / value-column detection, config overrides
 internal/hierarchy/   codes, tree, formula analysis, footers, calc-total definitions, value search
 internal/flatten/     tree × value columns → records, cell values, manual detection
-internal/model/       Record (Parquet schema), exact DECIMAL(38,4)
+internal/model/       Record (Parquet schema), exact DECIMAL(38,2)
 internal/validate/    checks of PLAN §6, report CSV
 internal/writer/      Parquet and CSV writers (atomic files)
 internal/config/      YAML config

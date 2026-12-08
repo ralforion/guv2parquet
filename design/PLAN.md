@@ -73,7 +73,7 @@ Rules:
 | `entity_name`    | STRING, nullable               | header text without the code, or 2nd header row |
 | `column_type`     | STRING                         | `entity`, `elimination`, `consolidated`, `sum` |
 | `entity_groups`   | STRING, nullable               | groups of the column's entity from `header.group_rows` (§13), `;`-separated in row order; NULL for none |
-| `value`           | DECIMAL(38,4), nullable        | numeric value; `NULL` for empty cells (decided §9.3) |
+| `value`           | DECIMAL(38,2), nullable        | numeric value as Excel shows it (cents; percent-formatted cells in percent); `NULL` for empty cells (decided §9.3) |
 | `value_raw`       | STRING, nullable               | original cell text if not cleanly numeric (`"-"`, `"n/a"`, `"(1.234)"`) |
 | `unit_factor`     | INT32                          | 1 / 1000 (TEUR) — value stored as displayed, factor for scaling |
 | `currency`        | STRING                         | from config/header |
@@ -89,7 +89,7 @@ Rules:
 
 Record conventions (implemented in `flatten`): every node × value column gives one `value` row (`thereof` rows for "davon" nodes), virtual parents included (values and `source_cell` NULL); `sort_order` = Excel row of the caption (virtual parents: row of their first child); values and `source_cell` come from the footer row when `total_position = footer`; `is_leaf` = leaf or thereof (keeps `grouping_id = 0 ⇔ is_leaf`); `calc_component` rows follow their calc total's value rows and carry its levels, grouping, `calc_formula` and `calc_source`, with entity, value and cell NULL.
 
-`value` is `DECIMAL(38,4)` (decided §9.3). Excel stores IEEE doubles and writes cached values with up to 17 significant digits (`=0.1+0.2` → `0.30000000000000004`), so the cached value **text** is parsed exactly (no float64 detour) and rounded half away from zero (Excel `ROUND` semantics) to 4 decimals. Rollup and calc-total checks sum these decimals, so they are exact too.
+`value` is `DECIMAL(38,2)` (decided §9.3, revised 2026-12-08). Excel stores IEEE doubles and writes cached values with up to 17 significant digits (`=0.1+0.2` → `0.30000000000000004`), so the cached value **text** is parsed exactly (no float64 detour) and rounded half away from zero (Excel `ROUND` semantics) to 2 decimals. A cell with a percent number format (built-in `0%` / `0.00%`, or a custom code with an unquoted `%`) is stored as shown: the fraction × 100, shifted before rounding (`0.45238` → `45.24`, not `0.45`). Rollup and calc-total checks sum these decimals, so they are exact too; sums of rounded children can differ from a total by cents, as in Excel's display, well within the tolerance 0.5.
 
 ### 2.3 Reference example (`testdata/GuV_Beispiel.xlsx`)
 
@@ -484,7 +484,7 @@ Optional: a Dremio view (VDS) per level for BI tools.
 2. **Dimension content**: full label (`2.1 Text`) in `lvl*` vs. code only — current plan: both (`lvlN` + `lvlN_code`).
    **Decided:** both.
 3. **DOUBLE vs DECIMAL**: DOUBLE is simplest; DECIMAL(38,4) avoids float artefacts in sums in Dremio.
-   **Decided (2026-11-28):** `DECIMAL(38,4)`.
+   **Decided (2026-11-28):** `DECIMAL(38,4)`. **Revised (2026-12-08, user):** `DECIMAL(38,2)` — the numbers are the same as Excel shows them formatted; percentages as shown (× 100). Breaking for existing files (v0.5.0): reconvert, and refresh the Dremio metadata of the folder.
 4. **Unit**: store displayed values (TEUR) or scale to EUR?
    **Decided:** store as displayed + `unit_factor` (§2.2); reference file is EUR → 1.
 5. **Sign convention**: expenses negative or positive in the sheet?

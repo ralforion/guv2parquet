@@ -19,7 +19,7 @@ const (
 	StatusText         ValueStatus = "text"          // non-numeric text ("n/a") → NULL + value_raw
 	StatusError        ValueStatus = "error"         // Excel error value → NULL + value_raw; validation error
 	StatusMissingCache ValueStatus = "missing_cache" // formula without cached value → NULL; validation warning
-	StatusOverflow     ValueStatus = "overflow"      // beyond DECIMAL(38,4) → NULL + value_raw; validation error
+	StatusOverflow     ValueStatus = "overflow"      // beyond DECIMAL(38,2) → NULL + value_raw; validation error
 )
 
 // ValueOptions control number parsing (PLAN §4.4).
@@ -49,7 +49,11 @@ func ParseCell(c excel.Cell, o ValueOptions) CellValue {
 		}
 		return CellValue{Status: StatusEmpty}
 	case excel.KindNumber:
-		d, err := model.ParseDecimal(c.Value)
+		shift := 0
+		if c.Style.Percent { // as Excel shows it: 0.4524 formatted 0.00% → 45.24
+			shift = 2
+		}
+		d, err := model.ParseDecimalShifted(c.Value, shift)
 		if err != nil {
 			return CellValue{Raw: model.Str(c.Value), Status: statusFor(err)}
 		}

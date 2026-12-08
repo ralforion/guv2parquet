@@ -52,8 +52,8 @@ func TestStatementsKeepKeysApart(t *testing.T) {
 	}
 	// only B's calc total is off (11 ≠ 10), once per column, named with its statement
 	want := []string{
-		"warning [calc_total] C10 B / 2 Summe Aufriss C100: calc total 11.0000 ≠ recomputed 10.0000 from its definition (difference 1.0000)",
-		"warning [calc_total] D10 B / 2 Summe Aufriss Gesamt: calc total 11.0000 ≠ recomputed 10.0000 from its definition (difference 1.0000)",
+		"warning [calc_total] C10 B / 2 Summe Aufriss C100: calc total 11.00 ≠ recomputed 10.00 from its definition (difference 1.00)",
+		"warning [calc_total] D10 B / 2 Summe Aufriss Gesamt: calc total 11.00 ≠ recomputed 10.00 from its definition (difference 1.00)",
 	}
 	if len(got) != len(want) {
 		t.Fatalf("findings:\n%v\nwant:\n%v", got, want)

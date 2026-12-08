@@ -90,7 +90,7 @@ func TestConvertEndToEnd(t *testing.T) {
 			t.Fatalf("meta = period %v scenario %s file %s", r.Period, r.Scenario, r.SourceFile)
 		}
 	}
-	if jue != "1396500.0000" {
+	if jue != "1396500.00" {
 		t.Errorf("Jahresueberschuss Gesamt = %s", jue)
 	}
 	got, err := os.ReadFile(dbg)
@@ -130,8 +130,8 @@ func TestConvertInconsistentSheet(t *testing.T) {
 	for _, want := range []string{
 		`level=ERROR msg="Excel error value #REF!" check=cell_value cell=C5`,
 		"level=WARN msg=\"parent gap: position 2.1 has no parent row 2; virtual parent created\" check=hierarchy cell=A5",
-		"check=rollup cell=C2", "expected=90.0000 actual=100.0000",
-		"check=column_total cell=E2", "expected=150.0000 actual=151.0000",
+		"check=rollup cell=C2", "expected=90.00 actual=100.00",
+		"check=column_total cell=E2", "expected=150.00 actual=151.00",
 	} {
 		if !strings.Contains(stderr, want) {
 			t.Errorf("stderr lacks %q:\n%s", want, stderr)

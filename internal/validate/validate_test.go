@@ -87,7 +87,7 @@ func TestValidateReferenceGolden(t *testing.T) {
 	}
 	f := rep.Findings[0]
 	if f.Check != CheckNetZero || f.Position != "10. Konzernumlagen (CO)" || f.Entity != "Gesamt" || f.Cell != "H23" ||
-		f.Actual != "-920000.0000" || f.Expected != "0.0000" {
+		f.Actual != "-920000.00" || f.Expected != "0.00" {
 		t.Errorf("net-zero finding = %+v", f)
 	}
 }
@@ -111,11 +111,11 @@ func TestValidateSeededFaults(t *testing.T) {
 		"warning [hierarchy] A8: parent gap: position 4.1.1 has no parent row 4.1; virtual parent created",
 		"error [cell_value] C6 2 Material C100: Excel error value #REF!",
 		`warning [cell_value] D6 2 Material C200: text "n/a" is not a number; value NULL`,
-		"warning [rollup] D2 1 Umsatz C200: aggregate 55.0000 ≠ Σ children 50.0000 (difference 5.0000) — manual correction?",
-		"warning [rollup] G2 1 Umsatz Gesamt: aggregate 157.0000 ≠ Σ children 152.0000 (difference 5.0000) — manual correction?",
-		"warning [column_total] G6 2 Material Gesamt: consolidated column -9.0000 ≠ Σ of the entity + elimination columns 0.0000 (difference -9.0000)",
-		"warning [column_total] G7 3 Rohergebnis Gesamt: consolidated column 148.0000 ≠ Σ of the entity + elimination columns 1101.0000 (difference -953.0000)",
-		"warning [calc_total] D7 3 Rohergebnis C200: calc total 999.0000 ≠ recomputed 55.0000 from its definition (difference 944.0000)",
+		"warning [rollup] D2 1 Umsatz C200: aggregate 55.00 ≠ Σ children 50.00 (difference 5.00) — manual correction?",
+		"warning [rollup] G2 1 Umsatz Gesamt: aggregate 157.00 ≠ Σ children 152.00 (difference 5.00) — manual correction?",
+		"warning [column_total] G6 2 Material Gesamt: consolidated column -9.00 ≠ Σ of the entity + elimination columns 0.00 (difference -9.00)",
+		"warning [column_total] G7 3 Rohergebnis Gesamt: consolidated column 148.00 ≠ Σ of the entity + elimination columns 1101.00 (difference -953.00)",
+		"warning [calc_total] D7 3 Rohergebnis C200: calc total 999.00 ≠ recomputed 55.00 from its definition (difference 944.00)",
 	}
 	got := findings(rep)
 	// the duplicate C100 column also duplicates keys; check those separately
@@ -169,7 +169,7 @@ func TestValidateRecordFaults(t *testing.T) {
 			in.Records = append(in.Records[:i], in.Records[i+1:]...)
 		}, []string{
 			"error [row_count]: 13 calc_component records, expected 14 (Σ components of all calc totals)",
-			"warning [calc_total] C8 3. Gesamtleistung PC 1000: calc total 12370000.0000 ≠ recomputed 320000.0000",
+			"warning [calc_total] C8 3. Gesamtleistung PC 1000: calc total 12370000.00 ≠ recomputed 320000.00",
 		}},
 		{"grouping flags", func(in *Input) {
 			r := &in.Records[0]
@@ -252,7 +252,7 @@ func TestValidateNetZeroWithoutConsolidatedColumn(t *testing.T) {
 		{"3", "Cost allocation", -5, 2, 1}, // -2
 	}))
 	got := findings(Validate(in, DefaultOptions()))
-	want := "warning [net_zero] 3 Cost allocation Σ entities + elimination: allocations should net to 0 in the group, but Σ entities + elimination = -2.0000"
+	want := "warning [net_zero] 3 Cost allocation Σ entities + elimination: allocations should net to 0 in the group, but Σ entities + elimination = -2.00"
 	if len(got) != 1 || got[0] != want {
 		t.Errorf("findings = %v\nwant [%s]", got, want)
 	}
@@ -286,7 +286,7 @@ func TestValidateSumColumn(t *testing.T) {
 		{"2", "Material", -4, -6, -9, 0, -10}, // Summe off by 1; Konzern = 10 entities + 0 elimination → ok
 	}))
 	got := findings(Validate(in, DefaultOptions()))
-	want := "warning [column_total] E3 2 Material Summe Gesellschaften: sum column -9.0000 ≠ Σ of the entity columns -10.0000 (difference 1.0000)"
+	want := "warning [column_total] E3 2 Material Summe Gesellschaften: sum column -9.00 ≠ Σ of the entity columns -10.00 (difference 1.00)"
 	if len(got) != 1 || got[0] != want {
 		t.Errorf("findings = %v\nwant [%s]", got, want)
 	}
@@ -347,7 +347,7 @@ func TestValidateSignOverrides(t *testing.T) {
 			t.Errorf("calc_formula = %s", str(r.CalcFormula))
 		}
 	}
-	if values["2 Material"] != "-30.0000" || values["2.1 Roh"] != "-20.0000" || values["1 Umsatz"] != "100.0000" || values["Rohergebnis"] != "70.0000" {
+	if values["2 Material"] != "-30.00" || values["2.1 Roh"] != "-20.00" || values["1 Umsatz"] != "100.00" || values["Rohergebnis"] != "70.00" {
 		t.Errorf("values = %v", values)
 	}
 	if rep := Validate(Input{Layout: l, Tree: tree, Records: res.Records, Issues: res.Issues}, DefaultOptions()); len(rep.Findings) != 0 {

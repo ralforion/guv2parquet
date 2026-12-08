@@ -45,7 +45,7 @@ func TestConvertReportAndStrictOnReference(t *testing.T) {
 		t.Errorf("stdout = %q", stdout)
 	}
 	rows := readReport(t, rep)
-	if len(rows) != 2 || rows[1][0] != "warning" || rows[1][1] != "net_zero" || rows[1][2] != "H23" || rows[1][6] != "-920000.0000" {
+	if len(rows) != 2 || rows[1][0] != "warning" || rows[1][1] != "net_zero" || rows[1][2] != "H23" || rows[1][6] != "-920000.00" {
 		t.Errorf("report = %v", rows)
 	}
 	if _, err := os.Stat(out); err != nil {

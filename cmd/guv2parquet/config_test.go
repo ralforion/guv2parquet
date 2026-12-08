@@ -133,7 +133,7 @@ values:
 			mat = model.DecimalFromBytes16(*r.Value).String()
 		}
 	}
-	if len(recs) != 3*3+2 || comps != 2 || calcSource != "config" || mat != "-30.0000" {
+	if len(recs) != 3*3+2 || comps != 2 || calcSource != "config" || mat != "-30.00" {
 		t.Errorf("records %d, components %d, calc_source %q, Material C100 %s", len(recs), comps, calcSource, mat)
 	}
 	// command-line flags win over meta.period / meta.scenario

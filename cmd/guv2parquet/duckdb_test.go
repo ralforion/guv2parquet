@@ -65,8 +65,8 @@ func TestDuckDBIndependentReader(t *testing.T) {
 	}
 	want := map[string]string{
 		"value rows": "162", "component rows": "14",
-		"Umsatzerloese": "23705000.0000", "EBITDA": "6855000.0000", "Jahresueberschuss": "1396500.0000",
-		"EBITDA IC-Elim": "0.0000", "details sum Gesamt": "1396500.0000",
+		"Umsatzerloese": "23705000.00", "EBITDA": "6855000.00", "Jahresueberschuss": "1396500.00",
+		"EBITDA IC-Elim": "0.00", "details sum Gesamt": "1396500.00",
 		"period": "2026-10-31", "load_ts": "2026-11-28T12:00:00",
 		"EBITDA definition":   "3. Gesamtleistung:1 4:1 5:1 6:1",
 		"aggregates level 1":  "1,2,4,5,6,8",
@@ -169,7 +169,7 @@ func TestDuckDBMergedReports(t *testing.T) {
 	}
 	rows := query("SELECT source_file, sheet_value::VARCHAR AS sheet, recomputed::VARCHAR AS recomputed FROM (" + recompute + ") " +
 		"WHERE calc_total = '7. EBITDA' AND entity_code = 'Gesamt' ORDER BY source_file")
-	if got := fmt.Sprint(rows); got != "[map[recomputed:6855000.0000 sheet:6855000.0000 source_file:nov.xlsx] map[recomputed:6855000.0000 sheet:6855000.0000 source_file:oct.xlsx]]" {
+	if got := fmt.Sprint(rows); got != "[map[recomputed:6855000.00 sheet:6855000.00 source_file:nov.xlsx] map[recomputed:6855000.00 sheet:6855000.00 source_file:oct.xlsx]]" {
 		t.Errorf("EBITDA per report = %s", got)
 	}
 	if rows := query("SELECT count(*) AS n FROM (" + recompute + ") WHERE abs(sheet_value - recomputed) > 0.5"); fmt.Sprint(rows) != "[map[n:0]]" {
