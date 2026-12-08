@@ -84,9 +84,9 @@ A consolidation *Spaltenreport* ("Tapete") stacks balance sheet, P&L, KPIs and b
 
 ```yaml
 header:
-  entity_code_row: 1          # Buchungskreis
+  entity_code_row: 7          # Buchungskreis
   entity_name_row: 8          # names; SUMME, KapKo, … have no code: the name is the entity_code
-  entity_code_check_row: 7    # the codes again: a different one is a warning
+  entity_code_check_row: 1    # optional: the codes again elsewhere, a different one is a warning
   group_rows: [2, 3]          # "Teilkonzern XYZ = 1" → entity_groups = "Teilkonzern XYZ"
 data:
   label: {mode: split, code_col: A, text_col: B}

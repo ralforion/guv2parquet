@@ -73,6 +73,20 @@ func TestTapeteColumns(t *testing.T) {
 	}
 }
 
+func TestSameCode(t *testing.T) {
+	for _, tt := range []struct {
+		a, b string
+		want bool
+	}{
+		{"0500", "500", true}, {"500", "0500", true}, {"0050", "50", true}, {"PC 1000", "pc 1000", true},
+		{"1002", "1001", false}, {"0500", "5000", false}, {"0", "", false}, {"A500", "500", false},
+	} {
+		if got := sameCode(tt.a, tt.b); got != tt.want {
+			t.Errorf("sameCode(%q, %q) = %v", tt.a, tt.b, got)
+		}
+	}
+}
+
 func TestExpectName(t *testing.T) {
 	s := buildSheet(t, tapeteSheet(t))
 	ov := Overrides{HeaderRow: 1, NameRow: 5, FirstRow: 6, LastRow: 8, CodeCol: 1, TextCol: 2, FromCol: 3, ToCol: 4,

@@ -569,12 +569,22 @@ func (l *Layout) checkCodes(s *excel.Sheet, row int) {
 	}
 	for _, vc := range l.ValueCols {
 		got := strings.Join(strings.Fields(s.Resolved(row, vc.Col).Value), " ")
-		if got == "" || vc.Type != Entity || strings.EqualFold(got, vc.EntityCode) {
+		if got == "" || vc.Type != Entity || sameCode(got, vc.EntityCode) {
 			continue
 		}
 		l.Warnings = append(l.Warnings, Warning{Cell: vc.Letter + fmt.Sprint(row), Entity: vc.EntityCode, Expected: vc.EntityCode, Actual: got,
 			Message: fmt.Sprintf("entity code %q in row %d differs from %q in header row %d (entity_code_check_row)", got, row, vc.EntityCode, l.HeaderRow)})
 	}
+}
+
+// sameCode compares entity codes case-insensitively; numeric codes by value,
+// since a code typed as number loses its leading zeros ("0500" = 500).
+func sameCode(a, b string) bool {
+	if strings.EqualFold(a, b) {
+		return true
+	}
+	digits := func(s string) bool { return s != "" && strings.Trim(s, "0123456789") == "" }
+	return digits(a) && digits(b) && strings.TrimLeft(a, "0") == strings.TrimLeft(b, "0")
 }
 
 // skipped: one of the column's texts (header, name) is in the skip list.
