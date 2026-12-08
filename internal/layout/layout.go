@@ -522,7 +522,7 @@ func (l *Layout) hasValueCell(s *excel.Sheet, col int) bool {
 	return false
 }
 
-// groupFlagRe is the membership note after a group name: "Teilkonzern XYZ = 1".
+// groupFlagRe is the membership note after a group name: "Teilkonzern Nord = 1".
 var groupFlagRe = regexp.MustCompile(`(?i)\s*=\s*(1|x|ja|yes|true)?\s*$`)
 
 // readGroups sets the groups of every value column: per group row, the group
@@ -578,7 +578,7 @@ func (l *Layout) checkCodes(s *excel.Sheet, row int) {
 }
 
 // sameCode compares entity codes case-insensitively; numeric codes by value,
-// since a code typed as number loses its leading zeros ("0500" = 500).
+// since a code typed as number loses its leading zeros ("0700" = 700).
 func sameCode(a, b string) bool {
 	if strings.EqualFold(a, b) {
 		return true

@@ -87,7 +87,7 @@ header:
   entity_code_row: 7          # Buchungskreis
   entity_name_row: 8          # names; SUMME, KapKo, … have no code: the name is the entity_code
   entity_code_check_row: 1    # optional: the codes again elsewhere, a different one is a warning
-  group_rows: [2, 3]          # "Teilkonzern XYZ = 1" → entity_groups = "Teilkonzern XYZ"
+  group_rows: [2, 3]          # "Teilkonzern Nord = 1" → entity_groups = "Teilkonzern Nord"
 data:
   label: {mode: split, code_col: A, text_col: B}
   value_cols: "D:AQ"          # up to Gesamt-Konzern (the prior-year column after it is left out)
@@ -194,7 +194,7 @@ SELECT statement, lvl1, lvl2, entity_code, value FROM guv_ratio;
 
 -- a subgroup (header.group_rows) per position
 SELECT statement, lvl1, sum(value) FROM guv_values
-WHERE grouping_id = 7 AND ';' || entity_groups || ';' LIKE '%;Teilkonzern XYZ;%'
+WHERE grouping_id = 7 AND ';' || entity_groups || ';' LIKE '%;Teilkonzern Nord;%'
 GROUP BY ALL;
 
 -- All manual corrections

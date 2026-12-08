@@ -247,7 +247,7 @@
           "minimum": 1
         },
         "group_rows": {
-          "description": "Rows flagging group membership per entity (1 / x), e.g. subgroups of a consolidation; the row label names the group (\"Teilkonzern XYZ = 1\" → Teilkonzern XYZ), entity_groups lists the entity's groups.",
+          "description": "Rows flagging group membership per entity (1 / x), e.g. subgroups of a consolidation; the row label names the group (\"Teilkonzern Nord = 1\" → Teilkonzern Nord), entity_groups lists the entity's groups.",
           "type": [
             "array",
             "null"

@@ -52,7 +52,7 @@ func tapeteWorkbook(t *testing.T) string {
 		{nil, "Buchungskreis", 100, 200, " "},
 		{nil, "Teilkonzern Nord = 1", 1, 0},
 		{nil, nil, 100, 201}, // codes again; 201 ≠ 200 is a warning
-		{nil, nil, "Nord GmbH", "Süd AG", nil, "SUMME", "KapKo", "Schuko", "A und E", "Gesamt-Konzern", "12/31/2025"},
+		{nil, nil, "Muster Nord GmbH", "Muster Süd AG", nil, "SUMME", "KapKo", "Schuko", "A und E", "Gesamt-Konzern", "12/31/2025"},
 		{},
 		// Bilanz: rows 6-16
 		row("1.1.", "Kasse", kasse),
@@ -221,7 +221,7 @@ func TestTapeteInspect(t *testing.T) {
 	cfg := writeFile(t, "tapete.yaml", tapeteConfig)
 	got := runInspectArgs(t, "--in", in, "--config", cfg, "--rows", "0")
 	for _, want := range []string{
-		"C    entity        100             Nord GmbH       100     Teilkonzern Nord",
+		"C    entity        100             Muster Nord GmbH  100     Teilkonzern Nord",
 		"(empty spacer columns left out: E)",
 		"D3: entity code \"201\" in row 3 differs from \"200\" in header row 1",
 		"Statements (3):",

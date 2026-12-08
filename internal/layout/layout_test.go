@@ -75,7 +75,7 @@ func TestParseHeader(t *testing.T) {
 		{"(PC 1000)", "PC 1000", ""},
 		{"1000 Musterfirma GmbH", "1000", "Musterfirma GmbH"},
 		{"1000 - Musterfirma GmbH", "1000", "Musterfirma GmbH"},
-		{"C200: Tochter AG", "C200", "Tochter AG"},
+		{"C200: Muster Tochter AG", "C200", "Muster Tochter AG"},
 		{"Gesamt", "Gesamt", ""},
 		{"BU 1 Industrie", "BU 1 Industrie", ""},
 		{"C100", "C100", ""},
@@ -107,7 +107,7 @@ func TestClassifyColumn(t *testing.T) {
 		{"Zwischensumme", Sum},
 		{"Sum", Sum},
 		{"Preliminary Results", Entity},
-		{"Sumatra GmbH", Entity},
+		{"Sumatra Muster GmbH", Entity},
 		{"", Entity},
 	}
 	for _, tt := range tests {
@@ -197,7 +197,7 @@ func TestDetectSynthetic(t *testing.T) {
 			rows: [][]any{
 				{"GuV Konzern 10/2026"},
 				nil,
-				{"Position", "C100 Alpha GmbH", "C200 Beta AG", "Summe Gesellschaften", "Kommentar"},
+				{"Position", "C100 Muster Alpha GmbH", "C200 Muster Beta AG", "Summe Gesellschaften", "Kommentar"},
 				{nil, "TEUR", "TEUR", "TEUR"},
 				{"1 Umsatzerlöse", fx{300, "B6+B7"}, 200, fx{500, "SUM(B5:C5)"}, "ok"},
 				{"1.1 Inland", 200, 150, fx{350, "SUM(B6:C6)"}},
@@ -207,7 +207,7 @@ func TestDetectSynthetic(t *testing.T) {
 				{"Quelle: SAP"},
 			},
 			want:    Layout{HeaderRow: 3, FirstDataRow: 5, LastDataRow: 8, LabelMode: Combined, CodeCol: 1, TextCol: 1},
-			headers: []string{"C100 Alpha GmbH", "C200 Beta AG", "Summe Gesellschaften"},
+			headers: []string{"C100 Muster Alpha GmbH", "C200 Muster Beta AG", "Summe Gesellschaften"},
 			types:   []ColumnType{Entity, Entity, Sum},
 			codes:   []string{"C100", "C200", "Summe Gesellschaften"},
 		},
@@ -319,7 +319,7 @@ func TestDetectWithOverrides(t *testing.T) {
 	rows := [][]any{
 		{"Bericht", nil, nil, nil, nil, nil},
 		{"Pos", "Text", "C100", "C200", "Kommentar", "Konzernwert"},
-		{nil, nil, "Alpha GmbH", "Beta AG", nil, nil},
+		{nil, nil, "Muster Alpha GmbH", "Muster Beta AG", nil, nil},
 		{"1", "Umsatz", 10, 20, "x", 30},
 		{"2", "Material", -1, -2, nil, -3},
 		{"3", "Steuern", -1, -1, nil, -2},
@@ -333,7 +333,7 @@ func TestDetectWithOverrides(t *testing.T) {
 	}{
 		{"name row and type rule", Overrides{HeaderRow: 2, NameRow: 3, Types: []TypeRule{{regexp.MustCompile(`(?i)konzernwert`), Sum}}},
 			func(t *testing.T, l *Layout) {
-				if len(l.ValueCols) != 3 || l.ValueCols[0].EntityName != "Alpha GmbH" || l.ValueCols[2].Type != Sum {
+				if len(l.ValueCols) != 3 || l.ValueCols[0].EntityName != "Muster Alpha GmbH" || l.ValueCols[2].Type != Sum {
 					t.Errorf("value cols = %+v", l.ValueCols)
 				}
 			}},

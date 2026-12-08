@@ -13,6 +13,7 @@ Go CLI: hierarchical GuV Excel → flat Parquet for Dremio. Spec: `design/PLAN.m
 - Libraries: `github.com/xuri/excelize/v2`, `github.com/parquet-go/parquet-go`, `gopkg.in/yaml.v3`, `github.com/spf13/cobra`. Ask before adding others.
 - Packages under `internal/` as in PLAN §3. Table-driven tests next to the code.
 - Synthetic test workbooks are generated in Go tests with excelize — never commit real customer data.
+- No real company, group, place or business names and no real company codes from users' files anywhere — code, tests, schemas, example configs, docs, commit messages. Placeholders are obviously fictional (`Muster Nord GmbH`, `Teilkonzern Nord`, codes like `7101`).
 - Read cached cell values; analyse formulas only in entity columns, never in the `Gesamt` column.
 
 ## Learnings

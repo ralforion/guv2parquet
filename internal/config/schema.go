@@ -99,7 +99,7 @@ var fields = map[string]field{
 	"header.entity_name_row":       {desc: "Optional second header row with the entity names.", min: minimum(1)},
 	"header.entity_code_check_row": {desc: "Optional second row with the entity codes: a code that differs from entity_code_row is a warning.", min: minimum(1)},
 	"header.group_rows": {desc: "Rows flagging group membership per entity (1 / x), e.g. subgroups of a consolidation; " +
-		`the row label names the group ("Teilkonzern XYZ = 1" → Teilkonzern XYZ), entity_groups lists the entity's groups.`, min: minimum(1)},
+		`the row label names the group ("Teilkonzern Nord = 1" → Teilkonzern Nord), entity_groups lists the entity's groups.`, min: minimum(1)},
 
 	"data":                 {desc: "Data rows, label columns and value columns."},
 	"data.first_row":       {desc: "First data row.", min: minimum(1)},
