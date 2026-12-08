@@ -29,7 +29,7 @@ export LC_ALL=C
 
 PKG=./cmd/guv2parquet
 OUT=THIRD-PARTY-NOTICES.md
-TARGETS="linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64"
+TARGETS="linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64"
 
 check=false
 if [ "${1:-}" = "--check" ]; then

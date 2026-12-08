@@ -6,11 +6,11 @@ Every position × value column becomes one row with its full path (`lvl1`..`lvl4
 
 ## Install
 
-Static binaries for Linux, macOS (amd64/arm64) and Windows (amd64) are attached to each [GitHub release](https://github.com/ralforion/guv2parquet/releases); each archive also holds this README, `LICENSE`, `THIRD-PARTY-NOTICES.md`, `configs/example-layout.yaml`, the config schema `configs/guv2parquet.schema.json` and `scripts/duckdb-check.sql`.
+Static binaries for Linux, macOS and Windows (each amd64 and arm64) are attached to each [GitHub release](https://github.com/ralforion/guv2parquet/releases); each archive also holds this README, `LICENSE`, `THIRD-PARTY-NOTICES.md`, `configs/example-layout.yaml`, the config schema `configs/guv2parquet.schema.json` and `scripts/duckdb-check.sql`.
 
 ```bash
 gh release download v0.1.0 -R ralforion/guv2parquet -p '*darwin_arm64.tar.gz'   # or linux_amd64, windows_amd64.zip, …
-tar -xzf guv2parquet_0.1.0_darwin_arm64.tar.gz && ./guv2parquet --version
+tar -xzf guv2parquet_*_darwin_arm64.tar.gz && ./guv2parquet --version
 ```
 
 The repository is private: `gh` needs to be logged in; `go install github.com/ralforion/guv2parquet/cmd/guv2parquet@v0.1.0` works with `GOPRIVATE=github.com/ralforion/*` and git access. On macOS, a binary downloaded with a browser is quarantined by Gatekeeper — `xattr -d com.apple.quarantine guv2parquet` (`gh` downloads are not).

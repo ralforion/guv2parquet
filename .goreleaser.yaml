@@ -22,13 +22,10 @@ builds:
     mod_timestamp: "{{ .CommitTimestamp }}" # reproducible: file times = commit time
     goos: [linux, windows, darwin]
     goarch: [amd64, arm64]
-    ignore:
-      - goos: windows
-        goarch: arm64
 
 archives:
   - formats: [tar.gz]
-    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    name_template: "{{ .ProjectName }}_v{{ .Version }}_{{ .Os }}_{{ .Arch }}" # v as in the tag
     format_overrides:
       - goos: windows
         formats: [zip]

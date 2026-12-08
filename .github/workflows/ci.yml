@@ -46,7 +46,7 @@ jobs:
         run: go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 run ./...
       - name: cross-compile (static binaries)
         run: |
-          for t in linux/amd64 linux/arm64 windows/amd64 darwin/amd64 darwin/arm64; do
+          for t in linux/amd64 linux/arm64 windows/amd64 windows/arm64 darwin/amd64 darwin/arm64; do
             GOOS=${t%/*} GOARCH=${t#*/} CGO_ENABLED=0 go build -o /dev/null ./cmd/guv2parquet
             echo "ok $t"
           done
@@ -58,7 +58,7 @@ jobs:
           ./bin/guv2parquet config check configs/*.yaml
 
   # Windows path semantics (root-/drive-relative paths, lexical "..", symlinks)
-  # and the CLI end to end; the binaries are released for windows/amd64.
+  # and the CLI end to end. Runs on amd64; windows/arm64 is cross-compiled only.
   windows:
     runs-on: windows-latest
     steps:
