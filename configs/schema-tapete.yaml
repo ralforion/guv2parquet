@@ -19,11 +19,14 @@ header:
   # entity_code_check_row: 1  # to get a warning wherever row 1 differs
 data:
   label: {mode: split, code_col: A, text_col: B}
-  value_cols: "D:AQ"          # up to Gesamt-Konzern: the prior-year column AS (12/31/2025) is left out;
-                              # empty spacer columns (AI, AK, AP) are left out automatically
+  value_cols: "D:BJ"          # up to Gesamt-Konzern (BJ): the prior-year column after it is left out;
+                              # empty spacer columns are left out automatically. Move the end when
+                              # companies are added and Gesamt-Konzern shifts right.
 columns:
-  types:
-    "(?i)^sonstiges$": elimination   # KapKo, SchuKo, A und E are recognised; "Sonstiges" alone is too generic
+  types:                      # matched against row 7 and the names in row 8, before the built-in rules
+    "(?i)^summe$": sum
+    "(?i)^(kapko|schuko|a und e|sonstiges)$": elimination
+    "(?i)^gesamt-konzern$": consolidated
 meta:
   currency: EUR
   # unit_factor: 1000         # if the Tapete is in TEUR
