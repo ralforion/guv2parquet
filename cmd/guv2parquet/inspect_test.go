@@ -48,7 +48,12 @@ func runInspectArgs(t *testing.T, args ...string) string {
 	if err := root.Execute(); err != nil {
 		t.Fatalf("inspect %v: %v\n%s", args, err, out.String())
 	}
-	return out.String()
+	// the banner (stderr) opens every run; the rest is what inspect prints
+	text, ok := strings.CutPrefix(out.String(), banner()+"\n")
+	if !ok {
+		t.Fatalf("inspect %v: output does not start with the banner:\n%s", args, out.String())
+	}
+	return text
 }
 
 func TestInspectReferenceGolden(t *testing.T) {

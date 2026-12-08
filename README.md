@@ -37,12 +37,15 @@ On the reference file `testdata/GuV_Beispiel.xlsx`:
 
 ```
 $ guv2parquet convert --in testdata/GuV_Beispiel.xlsx --out out/guv.parquet --period 2026-10-31 --report out/report.csv
+guv2parquet 0.4.1  (c) 2026, RALFORION d.o.o.
 level=WARN msg="allocations should net to 0 in the group, but Gesamt = -920000.0000" check=net_zero cell=H23 position="10. Konzernumlagen (CO)" entity=Gesamt expected=0.0000 actual=-920000.0000
 wrote out/guv.parquet: 176 records (162 value, 14 calc_component, 0 thereof) from GuV_Beispiel.xlsx, sheet GuV
 manual corrections: none detected
 validation: 0 errors, 1 warnings (rollup 0, column_total 0, calc_total 0)
 wrote out/report.csv (validation report, 1 findings)
 ```
+
+Every run starts with the banner — name, version, copyright, as in qvd2parquet — on stderr, so a log says which build wrote it while stdout (`inspect`, `config schema`) stays the command's output. `--help` starts with it too; `--version` prints it plus the commit and build time.
 
 ## Commands
 

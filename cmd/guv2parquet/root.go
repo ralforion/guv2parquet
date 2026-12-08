@@ -60,12 +60,23 @@ func run(args []string, stdout, stderr io.Writer) int {
 
 func newRootCmd() *cobra.Command {
 	root := &cobra.Command{
-		Use:           "guv2parquet",
+		Use:           programName,
 		Short:         "Convert a hierarchical GuV Excel sheet into flat Parquet for Dremio",
-		Version:       versionString(),
+		Version:       versionText(),
 		SilenceUsage:  true,
 		SilenceErrors: true,
+		// every run starts with the banner, on stderr: a log then says which
+		// build wrote it, and stdout (inspect, config schema) stays as it was
+		PersistentPreRun: func(cmd *cobra.Command, _ []string) {
+			switch cmd.Name() {
+			case "help", "completion", cobra.ShellCompRequestCmd, cobra.ShellCompNoDescRequestCmd:
+				return // help shows the banner itself; completion output is read by the shell
+			}
+			fmt.Fprintln(cmd.ErrOrStderr(), banner())
+		},
 	}
+	root.SetVersionTemplate("{{.Version}}\n")
+	root.SetHelpTemplate(banner() + "\n\n" + root.HelpTemplate())
 	root.AddCommand(newConvertCmd(), newInspectCmd(), newValidateCmd(), newConfigCmd())
 	return root
 }

@@ -69,10 +69,10 @@ func TestConvertEndToEnd(t *testing.T) {
 		!strings.Contains(stdout, "manual corrections: none detected") {
 		t.Errorf("summary = %q", stdout)
 	}
-	// the only finding: Konzernumlagen do not net to 0 (PLAN §2.3 #8)
-	if lines := strings.Split(strings.TrimSpace(stderr), "\n"); len(lines) != 1 ||
-		!strings.Contains(lines[0], "level=WARN") || !strings.Contains(lines[0], "check=net_zero") || !strings.Contains(lines[0], "cell=H23") {
-		t.Errorf("stderr = %q, want the Konzernumlagen warning only", stderr)
+	// the banner, then the only finding: Konzernumlagen do not net to 0 (PLAN §2.3 #8)
+	if lines := strings.Split(strings.TrimSpace(stderr), "\n"); len(lines) != 2 || lines[0] != banner() ||
+		!strings.Contains(lines[1], "level=WARN") || !strings.Contains(lines[1], "check=net_zero") || !strings.Contains(lines[1], "cell=H23") {
+		t.Errorf("stderr = %q, want the banner and the Konzernumlagen warning only", stderr)
 	}
 	recs, err := parquet.ReadFile[model.Record](out)
 	if err != nil {

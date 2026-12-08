@@ -54,8 +54,53 @@ func TestVersionFlag(t *testing.T) {
 		if code := run(args, &out, &out); code != 0 {
 			t.Fatalf("%v: exit code %d, output %q", args, code, out.String())
 		}
-		if !strings.HasPrefix(out.String(), "guv2parquet version ") {
-			t.Fatalf("%v: output %q", args, out.String())
+		if first, _, _ := strings.Cut(out.String(), "\n"); first != banner() {
+			t.Fatalf("%v: output %q, want the banner %q first", args, out.String(), banner())
 		}
 	}
 }
+
+// The banner as in qvd2parquet: name, version without "v", two spaces, copyright.
+func TestBanner(t *testing.T) {
+	for _, tt := range []struct{ v, want string }{
+		{"0.4.1", "guv2parquet 0.4.1  (c) 2026, RALFORION d.o.o."},
+		{"v0.4.1", "guv2parquet 0.4.1  (c) 2026, RALFORION d.o.o."},
+		{"dev", "guv2parquet dev  (c) 2026, RALFORION d.o.o."},
+	} {
+		if got := bannerFor(tt.v); got != tt.want {
+			t.Errorf("bannerFor(%q) = %q, want %q", tt.v, got, tt.want)
+		}
+	}
+	v, details := resolveVersion("0.4.1", "c8a5165", "2026-12-08T14:37:08Z", nil)
+	if v != "0.4.1" || details != "commit c8a5165, built 2026-12-08T14:37:08Z" {
+		t.Errorf("resolveVersion = %q, %q", v, details)
+	}
+}
+
+// Every run opens with the banner on stderr; stdout carries only the output.
+func TestBannerOnEveryRun(t *testing.T) {
+	stdout, stderr, err := runCLI(t, "inspect", "--in", refWorkbook)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first, _, _ := strings.Cut(stderr, "\n"); first != banner() {
+		t.Errorf("inspect stderr starts %q, want the banner", first)
+	}
+	if strings.Contains(stdout, copyright) {
+		t.Error("the banner is in stdout")
+	}
+	_, stderr, err = runCLI(t, "convert", "--in", refWorkbook, "--out", t.TempDir()+"/x.parquet")
+	if err != nil || !strings.HasPrefix(stderr, banner()+"\n") {
+		t.Errorf("convert stderr starts %q (%v)", firstLine(stderr), err)
+	}
+	stdout, stderr, err = runCLI(t, "--help")
+	if err != nil || !strings.HasPrefix(stdout, banner()+"\n\n") || stderr != "" {
+		t.Errorf("help: stdout %q, stderr %q (%v)", firstLine(stdout), stderr, err)
+	}
+	stdout, _, err = runCLI(t, "convert", "--help")
+	if err != nil || !strings.HasPrefix(stdout, banner()+"\n\n") {
+		t.Errorf("convert --help starts %q (%v)", firstLine(stdout), err)
+	}
+}
+
+func firstLine(s string) string { first, _, _ := strings.Cut(s, "\n"); return first }
