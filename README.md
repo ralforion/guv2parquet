@@ -90,7 +90,9 @@ header:
   group_rows: [2, 3]          # "Teilkonzern Nord = 1" → entity_groups = "Teilkonzern Nord"
 data:
   label: {mode: split, code_col: A, text_col: B}
-  value_cols: "D:AQ"          # up to Gesamt-Konzern (the prior-year column after it is left out)
+  value_cols: "D:"            # from D on …
+columns:
+  end_at: Gesamt-Konzern      # … up to the group column, wherever it is (the prior-year column after it is not read)
 statements:
   - name: Bilanz
     first_row: 10             # last_row: default the row before the next statement
@@ -272,12 +274,13 @@ data:
   last_row_marker: '(?i)^quelle'   # auto: a footnote label ends the data area
   empty_rows_end: 3             # auto: this many empty rows end the data area
   label: {mode: split, code_col: A, text_col: B}   # + depth_from: indent | spaces for sheets without numbers
-  value_cols: "C:H"
+  value_cols: "C:H"             # or "C:" to the last used column (with columns.end_at)
   skip_hidden: false            # true: hidden rows/columns are left out
 columns:
   skip: ["Kommentar"]
   types: {"^Elim": consolidation, "^Konzern|^Gesamt": corporate_group}   # entity | consolidation | corporate_group | sum
-  expect: [{col: H, header: Gesamt, type: corporate_group}]   # + name: text in entity_name_row
+  expect: [{col: H, header: Gesamt, type: corporate_group}]
+  end_at: Gesamt                # the value columns end at the column with this header or name (missing = error)   # + name: text in entity_name_row
 # statements:                   # blocks with their own numbering (see above), instead of data.first_row
 #   - {name: GuV, first_row: 2, hierarchy: {calc_totals: [EBITDA]}}
 hierarchy:

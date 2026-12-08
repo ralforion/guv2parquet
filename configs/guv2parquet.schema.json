@@ -14,6 +14,14 @@
         "null"
       ],
       "properties": {
+        "end_at": {
+          "description": "The value columns end at the first column whose header or name is this text (case-insensitive), e.g. Gesamt-Konzern; that column is included, columns after it are not read. Not found = error.",
+          "type": [
+            "string",
+            "number",
+            "null"
+          ]
+        },
         "expect": {
           "description": "Contract, written by inspect --write-config: a changed header (or type) fails the run.",
           "type": [
@@ -209,12 +217,12 @@
           ]
         },
         "value_cols": {
-          "description": "Range of the value columns, e.g. C:H. Every column in it is a value column, minus columns.skip.",
+          "description": "Range of the value columns, e.g. C:H, or D: up to the last used column (with columns.end_at). Every column in it is a value column, minus columns.skip and empty spacer columns.",
           "type": [
             "string",
             "null"
           ],
-          "pattern": "^\\s*[A-Za-z]{1,3}\\s*(:\\s*[A-Za-z]{1,3}\\s*)?$"
+          "pattern": "^\\s*[A-Za-z]{1,3}\\s*(:\\s*([A-Za-z]{1,3})?\\s*)?$"
         }
       },
       "additionalProperties": false

@@ -1,6 +1,7 @@
 package layout
 
 import (
+	"errors"
 	"reflect"
 	"regexp"
 	"strings"
@@ -108,5 +109,32 @@ func TestEndScanFrom(t *testing.T) {
 	l, err = DetectWith(s, Overrides{HeaderRow: 1, FirstRow: 2, EndScanFrom: 6, CodeCol: 1, TextCol: 2})
 	if err != nil || l.FirstDataRow != 2 || l.LastDataRow != 7 {
 		t.Fatalf("with EndScanFrom: rows %d-%d, %v", l.FirstDataRow, l.LastDataRow, err)
+	}
+}
+
+// columns.end_at: the value columns end at the group column wherever it is —
+// an open range "C:" plus the end column needs no edit when companies are
+// added; columns after it (the prior year) are not read.
+func TestEndAt(t *testing.T) {
+	s := buildSheet(t, tapeteSheet(t))
+	base := Overrides{HeaderRow: 1, NameRow: 5, FirstRow: 6, LastRow: 8, CodeCol: 1, TextCol: 2, FromCol: 3}
+	ov := base
+	ov.EndAt = " gesamt-KONZERN "
+	l, err := DetectWith(s, ov)
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := l.ValueCols[len(l.ValueCols)-1]
+	if last.Letter != "L" || last.Type != CorporateGroup || l.EndCol != 12 || len(l.ValueCols) != 8 {
+		t.Errorf("last column %+v, end %d, %d columns", last, l.EndCol, len(l.ValueCols))
+	}
+	// without end_at, the open range reads the prior-year column M, too
+	l, err = DetectWith(s, base)
+	if err != nil || l.ValueCols[len(l.ValueCols)-1].Letter != "M" {
+		t.Errorf("open range: %v, %v", l.ValueCols, err)
+	}
+	ov.EndAt = "Konzern gesamt"
+	if _, err := DetectWith(s, ov); !errors.Is(err, ErrNoEndColumn) || !strings.Contains(err.Error(), `no column from C on has the header or name "Konzern gesamt"`) {
+		t.Errorf("missing end column: err = %v", err)
 	}
 }

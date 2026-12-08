@@ -63,6 +63,7 @@ type Layout struct {
 	ValueCols    []ValueColumn
 	SkippedCols  []int // hidden columns left out because of SkipHidden
 	EmptyCols    []int // spacer columns of a configured range: no header, no name, no value
+	EndCol       int   // last value column found by Overrides.EndAt; 0 = not used
 	Warnings     []Warning
 	EndedBy      string // what ended the data area: "marker row N", "N empty rows", "end of sheet", "config"
 
@@ -82,6 +83,7 @@ var (
 	ErrNoCodeColumn   = errors.New("no column with position codes found")
 	ErrNoHeaderRow    = errors.New("no header row found above the first position code")
 	ErrNoValueColumns = errors.New("no value columns found")
+	ErrNoEndColumn    = errors.New("end column not found")
 )
 
 // codeSeg is one code segment: up to 3 digits, a Roman numeral (upper or
@@ -176,13 +178,17 @@ type Overrides struct {
 	FirstRow, LastRow  int       // data rows
 	Mode               LabelMode // "" = detect / derived from the columns
 	CodeCol, TextCol   int       // label columns (TextCol 0 = CodeCol)
-	FromCol, ToCol     int       // value column range; every column in it is a value column
-	Skip               []string  // header texts of columns to ignore (case-insensitive)
-	Types              []TypeRule
-	Expect             []ExpectedHeader // contract: a changed export fails instead of being read differently
-	SkipHidden         bool             // hidden value columns are no value columns (config data.skip_hidden)
-	LastRowMarker      *regexp.Regexp   // a label matching it ends the data area, the row itself excluded (data.last_row_marker)
-	EmptyRowsEnd       int              // consecutive empty rows that end the data area; 0 = DefaultEmptyRowsEnd
+	FromCol, ToCol     int       // value column range; every column in it is a value column (ToCol 0 = to the last used column)
+	// EndAt ends the value columns at the first column whose header or name
+	// is this text (case-insensitive), that column included; not found is an
+	// error (config columns.end_at). "" = no end column.
+	EndAt         string
+	Skip          []string // header texts of columns to ignore (case-insensitive)
+	Types         []TypeRule
+	Expect        []ExpectedHeader // contract: a changed export fails instead of being read differently
+	SkipHidden    bool             // hidden value columns are no value columns (config data.skip_hidden)
+	LastRowMarker *regexp.Regexp   // a label matching it ends the data area, the row itself excluded (data.last_row_marker)
+	EmptyRowsEnd  int              // consecutive empty rows that end the data area; 0 = DefaultEmptyRowsEnd
 	// Codes replaces the built-in code test (config code_regex): code alone,
 	// or code followed by text. nil = built-in shapes.
 	Codes func(label string) (codeOnly, codeText bool)
@@ -431,6 +437,16 @@ func (l *Layout) detectValueCols(s *excel.Sheet, ov Overrides) error {
 	from, to := l.labelCols()+1, s.MaxCol
 	if ov.FromCol > 0 {
 		from, to = ov.FromCol, ov.ToCol
+		if to == 0 || to > s.MaxCol { // open range "D:", or beyond the used columns
+			to = s.MaxCol
+		}
+	}
+	if ov.EndAt != "" {
+		end := l.findEndCol(s, from, to, ov)
+		if end == 0 {
+			return fmt.Errorf("%w: no column from %s on has the header or name %q (columns.end_at)", ErrNoEndColumn, colLetter(from), ov.EndAt)
+		}
+		to, l.EndCol = end, end
 	}
 	for col := from; col <= to; col++ {
 		if ov.SkipHidden && s.ColHidden(col) {
@@ -510,6 +526,20 @@ func (l *Layout) detectValueCols(s *excel.Sheet, ov Overrides) error {
 	l.readGroups(s, ov.GroupRows)
 	l.checkCodes(s, ov.CheckRow)
 	return nil
+}
+
+// findEndCol returns the first column in from..to whose header (or name row
+// text) is ov.EndAt, case-insensitive with spaces normalised; 0 if none.
+func (l *Layout) findEndCol(s *excel.Sheet, from, to int, ov Overrides) int {
+	want := strings.Join(strings.Fields(ov.EndAt), " ")
+	for col := from; col <= to; col++ {
+		for _, row := range []int{l.HeaderRow, ov.NameRow} {
+			if row > 0 && strings.EqualFold(strings.Join(strings.Fields(s.Resolved(row, col).Value), " "), want) {
+				return col
+			}
+		}
+	}
+	return 0
 }
 
 // hasValueCell: a value cell in the column's data rows.

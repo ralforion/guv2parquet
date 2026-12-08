@@ -19,10 +19,10 @@ header:
   # entity_code_check_row: 1  # to get a warning wherever row 1 differs
 data:
   label: {mode: split, code_col: A, text_col: B}
-  value_cols: "D:BJ"          # up to Gesamt-Konzern (BJ): the prior-year column after it is left out;
-                              # empty spacer columns are left out automatically. Move the end when
-                              # companies are added and Gesamt-Konzern shifts right.
+  value_cols: "D:"            # from D to the group column (columns.end_at), wherever it is: new companies need no
+                              # edit; the prior-year column after it is not read, empty spacer columns are left out
 columns:
+  end_at: Gesamt-Konzern      # the last value column: its header or name (row 8); missing = error
   types:                      # matched against row 7 and the names in row 8, before the built-in rules
     "(?i)^summe$": sum
     "(?i)^(kapko|schuko|a und e|sonstiges)$": consolidation

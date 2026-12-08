@@ -64,7 +64,7 @@ func TestCheckSchema(t *testing.T) {
 				"line 1: sheet_index: must be >= 0, got -1",
 				`line 4: data.label.mode: "both" is not one of combined, split`,
 				`line 5: data.label.code_col: "A1" is no column letter`,
-				`line 6: data.value_cols: "C-H" is no column range like C:H`,
+				`line 6: data.value_cols: "C-H" is no column range like C:H or D:`,
 				`line 8: meta.period: "31.10.2026" is no YYYY-MM-DD date`,
 				"line 9: meta.unit_factor: must be >= 1, got 0",
 			}},

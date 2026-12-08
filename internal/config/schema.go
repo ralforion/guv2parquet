@@ -116,8 +116,8 @@ var fields = map[string]field{
 	"data.label.text_col":  {desc: "Column of the position texts in split mode, e.g. B.", pattern: colPattern, hint: colHint},
 	"data.label.depth_from": {desc: "Where the level comes from: code (default), or the Excel indent / leading spaces of the label " +
 		"for sheets without position numbers (needs code_col = label column and header.entity_code_row).", enum: depthFroms},
-	"data.value_cols": {desc: "Range of the value columns, e.g. C:H. Every column in it is a value column, minus columns.skip.",
-		pattern: `^\s*[A-Za-z]{1,3}\s*(:\s*[A-Za-z]{1,3}\s*)?$`, hint: `%q is no column range like C:H`},
+	"data.value_cols": {desc: "Range of the value columns, e.g. C:H, or D: up to the last used column (with columns.end_at). Every column in it is a value column, minus columns.skip and empty spacer columns.",
+		pattern: `^\s*[A-Za-z]{1,3}\s*(:\s*([A-Za-z]{1,3})?\s*)?$`, hint: `%q is no column range like C:H or D:`},
 	"data.skip_hidden": {desc: "Leave hidden rows and columns out."},
 
 	"statements": {desc: "Blocks of rows with their own numbering, top-down (balance sheet, P&L, KPIs, breakdowns in one sheet): " +
@@ -127,10 +127,12 @@ var fields = map[string]field{
 	"statements[].last_row":  {desc: "Last row of the statement; default: the row before the next statement, for the last one the end of the data (data.last_row).", min: minimum(1)},
 	"statements[].hierarchy": {desc: "Hierarchy keys for this statement; each key set here replaces the top-level one (calc_total_definitions: {} = none)."},
 
-	"columns":                 {desc: "Selection and classification of the value columns."},
-	"columns.skip":            {desc: "Header texts of value columns to ignore, e.g. Kommentar.", text: true},
-	"columns.types":           {desc: "Header regex → column type, in order; the first match wins, before the built-in rules."},
-	"columns.expect":          {desc: "Contract, written by inspect --write-config: a changed header (or type) fails the run."},
+	"columns":        {desc: "Selection and classification of the value columns."},
+	"columns.skip":   {desc: "Header texts of value columns to ignore, e.g. Kommentar.", text: true},
+	"columns.types":  {desc: "Header regex → column type, in order; the first match wins, before the built-in rules."},
+	"columns.expect": {desc: "Contract, written by inspect --write-config: a changed header (or type) fails the run."},
+	"columns.end_at": {desc: "The value columns end at the first column whose header or name is this text (case-insensitive), e.g. Gesamt-Konzern; " +
+		"that column is included, columns after it are not read. Not found = error.", text: true},
 	"columns.expect[].col":    {desc: "Column letter.", pattern: colPattern, hint: colHint},
 	"columns.expect[].header": {desc: "Expected header text.", text: true},
 	"columns.expect[].name":   {desc: "Expected text in header.entity_name_row.", text: true},

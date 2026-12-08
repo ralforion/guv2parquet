@@ -133,6 +133,9 @@ func printInspect(out io.Writer, path string, sheets []string, sh *excel.Sheet, 
 			p("  %s\t%s\t%s\t%s\t%s\n", vc.Letter, vc.Type, vc.EntityCode, vc.EntityName, vc.Header)
 		}
 	}
+	if l.EndCol > 0 {
+		p("  (ends at column %s: columns.end_at)\n", colName(l.EndCol))
+	}
 	if len(l.EmptyCols) > 0 {
 		empty := make([]string, len(l.EmptyCols))
 		for i, c := range l.EmptyCols {

@@ -92,6 +92,7 @@ type Columns struct {
 	Skip   []string  `yaml:"skip,omitempty"`   // header texts to ignore
 	Types  TypeRules `yaml:"types,omitempty"`  // header regex → column type, in order
 	Expect []Expect  `yaml:"expect,omitempty"` // contract: header (and type) per column
+	EndAt  string    `yaml:"end_at,omitempty"` // the value columns end at the column with this header or name
 }
 
 // Expect is one contract entry, written by inspect --write-config.
@@ -516,11 +517,18 @@ func (c *Config) Validate() error {
 	return errors.Join(errs...)
 }
 
-// colRange parses "C:Q" (or a single "C") into column numbers.
+// colRange parses "C:Q" (or a single "C") into column numbers; an open range
+// "C:" ends at the last used column (to = 0).
 func colRange(s string) (from, to int, err error) {
 	a, b, found := strings.Cut(strings.ReplaceAll(s, " ", ""), ":")
 	if !found {
 		b = a
+	}
+	if found && b == "" {
+		if from, err = excelize.ColumnNameToNumber(a); err != nil {
+			return 0, 0, fmt.Errorf("%q: %w", s, err)
+		}
+		return from, 0, nil
 	}
 	if from, err = excelize.ColumnNameToNumber(a); err != nil {
 		return 0, 0, fmt.Errorf("%q: %w", s, err)
@@ -623,6 +631,7 @@ func (c *Config) LayoutOverrides() (layout.Overrides, error) {
 		}
 		ov.FromCol, ov.ToCol = from, to
 	}
+	ov.EndAt = c.Columns.EndAt
 	for _, t := range c.Columns.Types {
 		re, err := regexp.Compile(t.Pattern)
 		if err != nil {
@@ -907,6 +916,9 @@ func FromDetected(base *Config, sheets []string, sh *excel.Sheet, l *layout.Layo
 	c.Columns.Expect = nil
 	if n := len(l.ValueCols); n > 0 {
 		c.Data.ValueCols = l.ValueCols[0].Letter + ":" + l.ValueCols[n-1].Letter
+		if c.Columns.EndAt != "" { // the end column decides where the values end
+			c.Data.ValueCols = l.ValueCols[0].Letter + ":"
+		}
 	}
 	byCol := map[int]layout.ValueColumn{}
 	for _, vc := range l.ValueCols {

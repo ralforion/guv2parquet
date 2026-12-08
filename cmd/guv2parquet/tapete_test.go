@@ -92,9 +92,9 @@ const tapeteConfig = `
 header: {entity_code_row: 1, entity_name_row: 4, entity_code_check_row: 3, group_rows: [2]}
 data:
   label: {mode: split, code_col: A, text_col: B}
-  value_cols: "C:K"
+  value_cols: "C:"            # open: up to the group column (end_at), the prior year after it is not read
 columns:
-  skip: ["12/31/2025"]
+  end_at: Gesamt-Konzern
 meta: {unit_factor: 1000, currency: EUR}
 statements:
   - name: Bilanz
