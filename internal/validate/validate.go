@@ -140,25 +140,42 @@ func str(p *string) string {
 	return *p
 }
 
-// pathKey identifies a position by its four level labels.
-func pathKey(l1, l2, l3, l4 *string) string {
-	return strings.Join([]string{str(l1), str(l2), str(l3), str(l4)}, "\x1f")
+// pathKey identifies a position by its statement and four level labels.
+func pathKey(statement, l1, l2, l3, l4 *string) string {
+	return strings.Join([]string{str(statement), str(l1), str(l2), str(l3), str(l4)}, "\x1f")
 }
+
+func recKey(r *model.Record) string { return pathKey(r.Statement, r.Lvl1, r.Lvl2, r.Lvl3, r.Lvl4) }
 
 func nodeKey(n *hierarchy.Node) string {
 	var lv [4]*string
 	for i, p := range n.Path() {
 		lv[i] = model.Str(p.Label)
 	}
-	return pathKey(lv[0], lv[1], lv[2], lv[3])
+	return pathKey(model.StrOrNil(n.Statement), lv[0], lv[1], lv[2], lv[3])
 }
+
+// level1Key is the key of the level-1 position labelled l1 in a statement.
+func level1Key(statement *string, l1 string) string {
+	return pathKey(statement, model.Str(l1), nil, nil, nil)
+}
+
+// inStatement prefixes a position label with its statement ("GuV / 5 Gesamtleistung").
+func inStatement(statement, label string) string {
+	if statement == "" {
+		return label
+	}
+	return statement + " / " + label
+}
+
+func nodeLabel(n *hierarchy.Node) string { return inStatement(n.Statement, n.Label) }
 
 func (v *validator) index() {
 	v.values = map[string]*model.Record{}
 	for i := range v.in.Records {
 		r := &v.in.Records[i]
 		if r.RecordType == model.RecordValue {
-			v.values[pathKey(r.Lvl1, r.Lvl2, r.Lvl3, r.Lvl4)+"\x1e"+str(r.EntityCode)] = r
+			v.values[recKey(r)+"\x1e"+str(r.EntityCode)] = r
 		}
 	}
 }
@@ -166,13 +183,16 @@ func (v *validator) index() {
 func label(r *model.Record) string {
 	for _, l := range []*string{r.Lvl4, r.Lvl3, r.Lvl2, r.Lvl1} {
 		if l != nil {
-			return *l
+			return inStatement(str(r.Statement), *l)
 		}
 	}
-	return r.PositionName
+	return inStatement(str(r.Statement), r.PositionName)
 }
 
 func (v *validator) entityHeaders() {
+	for _, w := range v.in.Layout.Warnings {
+		v.add(Finding{Severity: Warning, Check: CheckEntityHeader, Cell: w.Cell, Entity: w.Entity, Expected: w.Expected, Actual: w.Actual, Message: w.Message})
+	}
 	seen := map[string]string{}
 	for _, vc := range v.in.Layout.ValueCols {
 		switch prev, dup := seen[vc.EntityCode]; {
@@ -199,9 +219,9 @@ func (v *validator) uniqueKeys() {
 			if r.CompSeq != nil {
 				seq = fmt.Sprint(*r.CompSeq)
 			}
-			key = r.RecordType + "\x1e" + str(r.Lvl1) + "\x1e" + seq
+			key = r.RecordType + "\x1e" + str(r.Statement) + "\x1e" + str(r.Lvl1) + "\x1e" + seq
 		default:
-			key = r.RecordType + "\x1e" + str(r.EntityCode) + "\x1e" + pathKey(r.Lvl1, r.Lvl2, r.Lvl3, r.Lvl4)
+			key = r.RecordType + "\x1e" + str(r.EntityCode) + "\x1e" + recKey(r)
 		}
 		if seen[key] {
 			v.add(Finding{Severity: Error, Check: CheckUniqueKey, Cell: str(r.SourceCell), Position: label(r), Entity: str(r.EntityCode),
@@ -242,11 +262,14 @@ func (v *validator) grouping() {
 }
 
 func (v *validator) rowCounts() {
-	nodes, thereofs := 0, 0
+	nodes, thereofs, ratios := 0, 0, 0
 	for _, n := range v.in.Tree.Nodes {
-		if n.Type == hierarchy.Thereof {
+		switch n.Type {
+		case hierarchy.Thereof:
 			thereofs++
-		} else {
+		case hierarchy.Ratio:
+			ratios++
+		default:
 			nodes++
 		}
 	}
@@ -262,6 +285,7 @@ func (v *validator) rowCounts() {
 	}{
 		{model.RecordValue, nodes * cols, fmt.Sprintf("%d positions × %d value columns", nodes, cols)},
 		{model.RecordThereof, thereofs * cols, fmt.Sprintf("%d thereof rows × %d value columns", thereofs, cols)},
+		{model.RecordRatio, ratios * cols, fmt.Sprintf("%d ratio rows × %d value columns", ratios, cols)},
 		{model.RecordCalcComponent, v.in.Tree.ComponentCount(), "Σ components of all calc totals"},
 	} {
 		if count[c.typ] != c.want {
@@ -269,7 +293,7 @@ func (v *validator) rowCounts() {
 				Message: fmt.Sprintf("%d %s records, expected %d (%s)", count[c.typ], c.typ, c.want, c.explained)})
 		}
 	}
-	if known := count[model.RecordValue] + count[model.RecordThereof] + count[model.RecordCalcComponent]; known != len(v.in.Records) {
+	if known := count[model.RecordValue] + count[model.RecordThereof] + count[model.RecordRatio] + count[model.RecordCalcComponent]; known != len(v.in.Records) {
 		v.add(Finding{Severity: Error, Check: CheckRowCount, Message: fmt.Sprintf("%d records with an unknown record_type", len(v.in.Records)-known)})
 	}
 }
@@ -302,12 +326,12 @@ func (v *validator) cellValues() {
 func (v *validator) calcInRollup() {
 	for _, n := range v.in.Tree.Nodes {
 		if n.Type == hierarchy.CalcTotal && (n.Depth != 1 || n.Parent != nil || len(n.Children) > 0) {
-			v.add(Finding{Severity: Error, Check: CheckCalcInRollup, Cell: n.Ref, Position: n.Label,
+			v.add(Finding{Severity: Error, Check: CheckCalcInRollup, Cell: n.Ref, Position: nodeLabel(n),
 				Message: "calc total is part of the hierarchy (it must be a level-1 node without parent or children)"})
 		}
 		for _, ch := range n.Children {
 			if ch.Type == hierarchy.CalcTotal {
-				v.add(Finding{Severity: Error, Check: CheckCalcInRollup, Cell: ch.Ref, Position: ch.Label,
+				v.add(Finding{Severity: Error, Check: CheckCalcInRollup, Cell: ch.Ref, Position: nodeLabel(ch),
 					Message: fmt.Sprintf("calc total is a child of %s and would be rolled up", n.Label)})
 			}
 		}
@@ -349,7 +373,7 @@ func (v *validator) rollups() {
 			}
 			if got.Sub(sum).Abs().Cmp(v.opts.Tolerance) > 0 {
 				r := v.values[key+"\x1e"+vc.EntityCode]
-				v.add(Finding{Severity: Warning, Check: CheckRollup, Cell: str(r.SourceCell), Position: n.Label, Entity: vc.EntityCode,
+				v.add(Finding{Severity: Warning, Check: CheckRollup, Cell: str(r.SourceCell), Position: nodeLabel(n), Entity: vc.EntityCode,
 					Expected: sum.String(), Actual: got.String(),
 					Message: fmt.Sprintf("aggregate %s ≠ Σ children %s (difference %s) — manual correction?", got, sum, got.Sub(sum))})
 			}
@@ -368,10 +392,10 @@ func (v *validator) columnTotals() {
 	var order []string
 	for i := range v.in.Records {
 		r := &v.in.Records[i]
-		if r.RecordType == model.RecordCalcComponent {
+		if r.RecordType == model.RecordCalcComponent || r.RecordType == model.RecordRatio { // percentages do not add up
 			continue
 		}
-		key := r.RecordType + "\x1e" + pathKey(r.Lvl1, r.Lvl2, r.Lvl3, r.Lvl4)
+		key := r.RecordType + "\x1e" + recKey(r)
 		if groups[key] == nil {
 			order = append(order, key)
 		}
@@ -437,22 +461,25 @@ func (v *validator) calcComponents() {
 		typ, code string
 		sign      int32
 	}
+	// keys: statement + "\x1e" + label; definitions resolve within their statement
+	type total struct{ statement, label string }
+	key := func(st, l string) string { return st + "\x1e" + l }
 	defs := map[string][]comp{}
-	var order []string
+	var order []total
 	for i := range v.in.Records {
 		r := &v.in.Records[i]
 		if r.RecordType != model.RecordCalcComponent {
 			continue
 		}
-		total := str(r.Lvl1)
-		if _, ok := defs[total]; !ok {
-			order = append(order, total)
+		t := total{str(r.Statement), str(r.Lvl1)}
+		if _, ok := defs[key(t.statement, t.label)]; !ok {
+			order = append(order, t)
 		}
 		c := comp{typ: str(r.CompType), code: str(r.CompCode)}
 		if r.CompSign != nil {
 			c.sign = *r.CompSign
 		}
-		defs[total] = append(defs[total], c)
+		defs[key(t.statement, t.label)] = append(defs[key(t.statement, t.label)], c)
 	}
 	// level-1 rows by lvl1_code (sections) and lvl1 (calc totals)
 	sections, calcs := map[string]string{}, map[string]bool{}
@@ -462,87 +489,88 @@ func (v *validator) calcComponents() {
 		}
 		switch {
 		case n.Type == hierarchy.CalcTotal:
-			calcs[n.Label] = true
-		case n.Type != hierarchy.Thereof && n.Code != "":
-			sections[n.Code] = n.Label
+			calcs[key(n.Statement, n.Label)] = true
+		case !n.Attached() && n.Code != "":
+			sections[key(n.Statement, n.Code)] = n.Label
 		}
 	}
 	valid := map[string]bool{}
-	for _, total := range order {
+	for _, t := range order {
 		ok := true
-		for _, c := range defs[total] {
+		for _, c := range defs[key(t.statement, t.label)] {
 			bad := ""
 			switch {
 			case c.sign != 1 && c.sign != -1:
 				bad = fmt.Sprintf("sign %d (must be +1 or -1)", c.sign)
-			case c.typ == string(hierarchy.CompSection) && sections[c.code] == "":
+			case c.typ == string(hierarchy.CompSection) && sections[key(t.statement, c.code)] == "":
 				bad = fmt.Sprintf("unknown level-1 section %q", c.code)
-			case c.typ == string(hierarchy.CompCalcTotal) && !calcs[c.code]:
+			case c.typ == string(hierarchy.CompCalcTotal) && !calcs[key(t.statement, c.code)]:
 				bad = fmt.Sprintf("unknown calc total %q", c.code)
 			case c.typ != string(hierarchy.CompSection) && c.typ != string(hierarchy.CompCalcTotal):
 				bad = fmt.Sprintf("unknown comp_type %q", c.typ)
 			}
 			if bad != "" {
 				ok = false
-				v.add(Finding{Severity: Error, Check: CheckCalcComponent, Position: total, Message: "component " + bad})
+				v.add(Finding{Severity: Error, Check: CheckCalcComponent, Position: inStatement(t.statement, t.label), Message: "component " + bad})
 			}
 		}
-		valid[total] = ok
+		valid[key(t.statement, t.label)] = ok
 	}
 	// cycles among calc totals
 	state := map[string]int{} // 0 new, 1 visiting, 2 done
-	var visit func(string, []string) bool
-	visit = func(t string, path []string) bool {
-		switch state[t] {
+	var visit func(string, string, []string) bool
+	visit = func(st, t string, path []string) bool {
+		switch state[key(st, t)] {
 		case 1:
-			v.add(Finding{Severity: Error, Check: CheckCalcComponent, Position: t,
+			v.add(Finding{Severity: Error, Check: CheckCalcComponent, Position: inStatement(st, t),
 				Message: "calc-total definitions form a cycle: " + strings.Join(append(path, t), " → ")})
 			return false
 		case 2:
 			return true
 		}
-		state[t] = 1
+		state[key(st, t)] = 1
 		ok := true
-		for _, c := range defs[t] {
-			if c.typ == string(hierarchy.CompCalcTotal) && !visit(c.code, append(path, t)) {
+		for _, c := range defs[key(st, t)] {
+			if c.typ == string(hierarchy.CompCalcTotal) && !visit(st, c.code, append(path, t)) {
 				ok = false
 				break
 			}
 		}
-		state[t] = 2
+		state[key(st, t)] = 2
 		return ok
 	}
-	for _, total := range order {
-		if state[total] == 0 && !visit(total, nil) {
-			valid[total] = false
+	for _, t := range order {
+		if state[key(t.statement, t.label)] == 0 && !visit(t.statement, t.label, nil) {
+			valid[key(t.statement, t.label)] = false
 		}
 	}
 	// recompute per entity
-	for _, total := range order {
-		if !valid[total] {
+	for _, t := range order {
+		if !valid[key(t.statement, t.label)] {
 			continue
 		}
-		key := pathKey(model.Str(total), nil, nil, nil)
+		st := model.StrOrNil(t.statement)
+		tkey := level1Key(st, t.label)
 		for _, vc := range v.entities() {
-			got, ok := v.value(key, vc.EntityCode)
+			got, ok := v.value(tkey, vc.EntityCode)
 			if !ok {
 				continue
 			}
 			sum := model.Decimal{}
-			for _, c := range defs[total] {
+			for _, c := range defs[key(t.statement, t.label)] {
 				target := c.code
 				if c.typ == string(hierarchy.CompSection) {
-					target = sections[c.code]
+					target = sections[key(t.statement, c.code)]
 				}
-				x, _ := v.value(pathKey(model.Str(target), nil, nil, nil), vc.EntityCode)
+				x, _ := v.value(level1Key(st, target), vc.EntityCode)
 				if c.sign < 0 {
 					x = x.Neg()
 				}
 				sum = sum.Add(x)
 			}
 			if got.Sub(sum).Abs().Cmp(v.opts.Tolerance) > 0 {
-				r := v.values[key+"\x1e"+vc.EntityCode]
-				v.add(Finding{Severity: Warning, Check: CheckCalcTotal, Cell: str(r.SourceCell), Position: total, Entity: vc.EntityCode,
+				r := v.values[tkey+"\x1e"+vc.EntityCode]
+				v.add(Finding{Severity: Warning, Check: CheckCalcTotal, Cell: str(r.SourceCell), Position: inStatement(t.statement, t.label), Entity: vc.EntityCode,
 					Expected: sum.String(), Actual: got.String(),
 					Message: fmt.Sprintf("calc total %s ≠ recomputed %s from its definition (difference %s)", got, sum, got.Sub(sum))})
 			}
@@ -589,7 +617,7 @@ func (v *validator) netZero() {
 			if r, ok := v.values[key+"\x1e"+where]; ok {
 				cell = str(r.SourceCell)
 			}
-			v.add(Finding{Severity: Warning, Check: CheckNetZero, Cell: cell, Position: n.Label, Entity: where,
+			v.add(Finding{Severity: Warning, Check: CheckNetZero, Cell: cell, Position: nodeLabel(n), Entity: where,
 				Expected: model.DecimalFromInt(0).String(), Actual: total.String(),
 				Message: fmt.Sprintf("allocations should net to 0 in the group, but %s = %s", where, total)})
 		}

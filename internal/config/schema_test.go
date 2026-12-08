@@ -54,7 +54,7 @@ func TestCheckSchema(t *testing.T) {
 		{name: "unquoted date", yaml: "meta:\n  period: 2026-10-31\n"},
 		{name: "unicode minus component", yaml: "hierarchy:\n  calc_total_definitions:\n    EBIT: ['−4']\n"},
 		{name: "alias", yaml: "columns:\n  skip: &s [Kommentar]\nmanual_detection:\n  fill_colors: [FFFF00]\nx: *s\n",
-			want: []string{"line 5: x: unknown key (allowed: columns, data, header, hierarchy, manual_detection, meta, sheet, sheet_index, validation, values)"}},
+			want: []string{"line 5: x: unknown key (allowed: columns, data, header, hierarchy, manual_detection, meta, sheet, sheet_index, statements, validation, values)"}},
 		{name: "typos get a suggestion", yaml: "data:\n  frist_row: 2\n  skip_hiden: true\n",
 			want: []string{"line 2: data.frist_row: unknown key (did you mean first_row?)", "line 3: data.skip_hiden: unknown key (did you mean skip_hidden?)"}},
 		{name: "unknown key lists the allowed ones", yaml: "values:\n  thousands: '.'\n",
@@ -95,7 +95,7 @@ func TestCheckSchema(t *testing.T) {
 		{name: "tolerance", yaml: "validation:\n  tolerance: '-1'\n", want: []string{`line 2: validation.tolerance: "-1" is no non-negative number`}},
 		{name: "negative tolerance number", yaml: "validation:\n  tolerance: -0.5\n", want: []string{"line 2: validation.tolerance: must be >= 0, got -0.5"}},
 		{name: "duplicate key", yaml: "sheet: GuV\nsheet: Bilanz\n", want: []string{"line 2: sheet: duplicate key"}},
-		{name: "merge key", yaml: "base: &b {first_row: 2}\n", want: []string{"line 1: base: unknown key (allowed: columns, data, header, hierarchy, manual_detection, meta, sheet, sheet_index, validation, values)"}},
+		{name: "merge key", yaml: "base: &b {first_row: 2}\n", want: []string{"line 1: base: unknown key (allowed: columns, data, header, hierarchy, manual_detection, meta, sheet, sheet_index, statements, validation, values)"}},
 		{name: "merge keys unsupported", yaml: "data:\n  <<: {first_row: 2}\n", want: []string{"line 2: data: merge keys (<<) are not supported"}},
 		{name: "top level is no mapping", yaml: "- sheet: GuV\n", want: []string{"line 1: (top level): must be a mapping (key: value), got a list"}},
 	}

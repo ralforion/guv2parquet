@@ -1,0 +1,77 @@
+# yaml-language-server: $schema=guv2parquet.schema.json
+#
+# Consolidation column report ("Tapete", Spaltenreport): balance sheet, P&L
+# with KPIs and breakdowns stacked in one sheet. One column per company, the
+# holding sum (SUMME), the consolidation columns (KapKo, SchuKo, A und E,
+# Sonstiges) and the group (Gesamt-Konzern = companies + consolidation).
+#
+# Totals sit below their children ("2.1, 2.2, 2.3, then 2") and are values,
+# not formulas: numbered totals become aggregates (total_position = footer),
+# flat sums of level-1 rows ("5 Anlagevermögen" = 2 + 3 + 4) calc totals
+# with the definitions below. The calc_total check reports every entity
+# where a definition does not match the sheet's values — check the
+# definitions against the first real file.
+sheet_index: 0
+header:
+  entity_code_row: 1          # Buchungskreis
+  entity_name_row: 8          # company names; SUMME, KapKo, … have no code: the name is the entity_code
+  entity_code_check_row: 7    # the codes repeated above the names: a different code is a warning
+  group_rows: [2, 3]          # "Teilkonzern … = 1" → entity_groups
+data:
+  label: {mode: split, code_col: A, text_col: B}
+  value_cols: "D:AQ"          # up to Gesamt-Konzern: the prior-year column AS (12/31/2025) is left out;
+                              # empty spacer columns (AI, AK, AP) are left out automatically
+columns:
+  types:
+    "(?i)^sonstiges$": elimination   # KapKo, SchuKo, A und E are recognised; "Sonstiges" alone is too generic
+meta:
+  currency: EUR
+  # unit_factor: 1000         # if the Tapete is in TEUR
+
+statements:
+  - name: Bilanz
+    first_row: 10
+    last_row: 163
+    hierarchy:
+      calc_total_definitions:
+        "5": ["+2", "+3", "+4"]                                               # Anlagevermögen (1 Ingangsetzung stands before it)
+        "11": ["+6", "+7", "+8", "+9", "+10"]                                 # Vorräte
+        "18": ["+12", "+13", "+14", "+15", "+16", "+17"]                      # Forderungen und sonstige Vermögensgegenstände
+        "23": ["+1", "+5", "+11", "+18", "+19", "+20", "+21", "+22"]          # A K T I V A
+        "40": ["+30", "+31", "+32", "+33", "+34", "+35", "+36", "+37", "+38", "+39"]  # Verbindlichkeiten
+        "42": ["+24", "+25", "+26", "+27", "+28", "+29", "+40", "+41"]        # P A S S I V A
+
+  - name: GuV
+    first_row: 167
+    last_row: 289             # with the KPI rows: 27 EBITDA, in % vom Umsatz, Bereinigungen, bereinigtes EBITDA
+    hierarchy:
+      calc_total_definitions:
+        "5": ["+1", "+2", "+3", "+4"]                                         # Gesamtleistung
+        "10": ["+5", "+6", "+7", "+8", "+9"]                                  # Zwischensumme (5+6+7+8+9)
+        "17": ["+11", "+12", "+13", "+14", "+15", "+16"]                      # Zwischensumme (11+12+13+14+15+16)
+        "18": ["+10", "+17"]                                                  # Ergebnis der gewöhnlichen Geschäftstätigkeit (10+17)
+        "26": ["+18", "+19", "+20", "+21", "+22", "+23", "+24", "+25"]        # Jahresüberschuss/-fehlbetrag
+        "27": ["+10", "-8"]                                                   # EBITDA = Zwischensumme 10 without Abschreibungen (expenses are negative)
+        "Bereinigungen": []                                                   # an input line: no definition
+        "bereinigtes EBITDA": ["+27", "+Bereinigungen"]
+
+  - name: Aufriss G4.5
+    first_row: 292
+    last_row: 301
+    hierarchy:
+      calc_total_definitions:
+        "G4.5. Sonstige betriebliche Erträge verbundene Unternehmen": ["+1", "+2", "+3", "+4", "+5", "+6"]
+
+  - name: Aufriss G9.20
+    first_row: 303
+    last_row: 312
+    hierarchy:
+      calc_total_definitions:
+        "G9.20. Aufwand verbundene Unternehmen": ["+1", "+2", "+3", "+4", "+5", "+6"]
+
+  - name: Zusatzangaben
+    first_row: 314            # to the end of the data
+    hierarchy:
+      calc_total_definitions:
+        "46": ["+40", "+41", "+42", "+43", "+44", "+45"]                      # Umsatzerlöse Dritte Brutto
+        "50": ["+47", "+48", "+49"]                                           # Erlösschmälerung

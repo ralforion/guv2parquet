@@ -178,7 +178,7 @@ var ErrConfigDefinition = errors.New("invalid calc_total_definitions")
 // code_regex; see resolveCode) or by name or label, case- and
 // umlaut-insensitive. An error means the code reference is ambiguous.
 func level1(nodes []*Node, ref string) (*Node, error) {
-	isLevel1 := func(n *Node) bool { return n.Depth == 1 && n.Type != Thereof }
+	isLevel1 := func(n *Node) bool { return n.Depth == 1 && !n.Attached() }
 	if n, err := resolveCode(nodes, ref, isLevel1); n != nil || err != nil {
 		return n, err
 	}
@@ -239,8 +239,10 @@ func resolveCode(nodes []*Node, ref string, keep func(*Node) bool) (*Node, error
 // applyConfigDefinitions sets the configured definitions (calc_source =
 // config) after formula analysis, so references to calc totals found by
 // formula are typed correctly. A numbered level-1 leaf named in the config
-// becomes a calc total; a section with children cannot be one. All problems
-// are returned joined.
+// becomes a calc total; a section with children cannot be one. An empty
+// component list declares a calc total without definition (an input line
+// such as "Bereinigungen" that others build on): no value search, no
+// calc_component rows. All problems are returned joined.
 func (t *Tree) applyConfigDefinitions(defs []ConfigDefinition) error {
 	var errs []error
 	fail := func(format string, args ...any) {
@@ -298,11 +300,7 @@ func (t *Tree) applyConfigDefinitions(defs []ConfigDefinition) error {
 			}
 			def.Components = append(def.Components, comp)
 		}
-		switch {
-		case !ok:
-		case len(def.Components) == 0:
-			fail("%q has no components", d.Name)
-		default:
+		if ok { // no components: a calc total that is an input (e.g. "Bereinigungen"), nothing to derive
 			n.Type, n.Calc = CalcTotal, def
 		}
 	}

@@ -55,8 +55,8 @@ func TestWriteParquetFormat(t *testing.T) {
 		t.Errorf("created_by = %q", md.CreatedBy)
 	}
 	cols := md.RowGroups[0].Columns
-	if len(cols) != 43 {
-		t.Fatalf("%d column chunks, want 43", len(cols))
+	if len(cols) != 45 {
+		t.Fatalf("%d column chunks, want 45", len(cols))
 	}
 	for i, c := range cols {
 		if c.MetaData.Codec != format.Snappy {
@@ -93,7 +93,7 @@ func TestWriteParquetEmpty(t *testing.T) {
 	if err := WriteParquet(&buf, nil); err != nil {
 		t.Fatal(err)
 	}
-	if f := openParquet(t, buf.Bytes()); f.NumRows() != 0 || len(f.Schema().Fields()) != 43 {
+	if f := openParquet(t, buf.Bytes()); f.NumRows() != 0 || len(f.Schema().Fields()) != 45 {
 		t.Errorf("empty file: rows %d, columns %d", f.NumRows(), len(f.Schema().Fields()))
 	}
 }

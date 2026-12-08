@@ -3,6 +3,7 @@ package layout
 import (
 	"errors"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -164,18 +165,18 @@ func TestDetectReferenceWorkbook(t *testing.T) {
 		t.Fatalf("layout = %+v", l)
 	}
 	want := []ValueColumn{
-		{3, "C", "BU 1 Industrie (PC 1000)", "PC 1000", "BU 1 Industrie", Entity},
-		{4, "D", "BU 2 Consumer (PC 2000)", "PC 2000", "BU 2 Consumer", Entity},
-		{5, "E", "BU 3 Digital (PC 3000)", "PC 3000", "BU 3 Digital", Entity},
-		{6, "F", "Corporate HQ (PC 9000)", "PC 9000", "Corporate HQ", Entity},
-		{7, "G", "IC-Eliminierung (PC 9999)", "PC 9999", "IC-Eliminierung", Elimination},
-		{8, "H", "Gesamt", "Gesamt", "", Consolidated},
+		{3, "C", "BU 1 Industrie (PC 1000)", "PC 1000", "BU 1 Industrie", Entity, nil},
+		{4, "D", "BU 2 Consumer (PC 2000)", "PC 2000", "BU 2 Consumer", Entity, nil},
+		{5, "E", "BU 3 Digital (PC 3000)", "PC 3000", "BU 3 Digital", Entity, nil},
+		{6, "F", "Corporate HQ (PC 9000)", "PC 9000", "Corporate HQ", Entity, nil},
+		{7, "G", "IC-Eliminierung (PC 9999)", "PC 9999", "IC-Eliminierung", Elimination, nil},
+		{8, "H", "Gesamt", "Gesamt", "", Consolidated, nil},
 	}
 	if len(l.ValueCols) != len(want) {
 		t.Fatalf("value cols = %+v", l.ValueCols)
 	}
 	for i := range want {
-		if l.ValueCols[i] != want[i] {
+		if !reflect.DeepEqual(l.ValueCols[i], want[i]) {
 			t.Errorf("value col %d = %+v, want %+v", i, l.ValueCols[i], want[i])
 		}
 	}

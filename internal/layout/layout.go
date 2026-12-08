@@ -38,6 +38,17 @@ type ValueColumn struct {
 	EntityCode string // code in parentheses, leading code token, or the whole header
 	EntityName string // header without the code; "" if none
 	Type       ColumnType
+	Groups     []string // groups the entity belongs to (Overrides.GroupRows), in row order
+}
+
+// Warning is a layout finding that does not stop the conversion (reported by
+// validation): e.g. an entity code that differs from the check row.
+type Warning struct {
+	Cell     string
+	Entity   string
+	Expected string
+	Actual   string
+	Message  string
 }
 
 // Layout is the detected structure of a GuV sheet. Rows and columns are 1-based.
@@ -50,7 +61,9 @@ type Layout struct {
 	CodeCol      int
 	TextCol      int // == CodeCol in combined mode
 	ValueCols    []ValueColumn
-	SkippedCols  []int  // hidden columns left out because of SkipHidden
+	SkippedCols  []int // hidden columns left out because of SkipHidden
+	EmptyCols    []int // spacer columns of a configured range: no header, no name, no value
+	Warnings     []Warning
 	EndedBy      string // what ended the data area: "marker row N", "N empty rows", "end of sheet", "config"
 
 	codes func(string) (bool, bool) // code test; nil = looksLikeCode
@@ -84,7 +97,9 @@ var (
 
 	// Word starts only ("Preliminary" is no elimination); German compounds
 	// ("Gesamtsumme", "Konzernwert") still match as prefixes.
-	eliminationRe  = regexp.MustCompile(`(?i)(^|[^\pL])(elim|konsolidierung|consolidation adj)`)
+	// Consolidation entries of a "Spaltenreport" are eliminations, too:
+	// Kapital-, Schulden-, Aufwands- und Ertragskonsolidierung (KapKo, SchuKo, A und E).
+	eliminationRe  = regexp.MustCompile(`(?i)(^|[^\pL])(elim|konsolidierung|consolidation adj|kapko|schuko|kapitalkons|schuldenkons|aufwands-?\s*und\s*ertragskons|a\s*(und|&|\+)\s*e($|[^\pL]))`)
 	consolidatedRe = regexp.MustCompile(`(?i)(^|[^\pL])(gesamt|konzern|total|consolidated|group)`)
 	sumRe          = regexp.MustCompile(`(?i)(^|[^\pL])((zwischen)?summe|sum($|[^\pL]))`)
 )
@@ -151,6 +166,7 @@ type TypeRule struct {
 type ExpectedHeader struct {
 	Col    int
 	Header string
+	Name   string     // expected text in the name row; "" = not checked
 	Type   ColumnType // "" = classify
 }
 
@@ -170,6 +186,16 @@ type Overrides struct {
 	// Codes replaces the built-in code test (config code_regex): code alone,
 	// or code followed by text. nil = built-in shapes.
 	Codes func(label string) (codeOnly, codeText bool)
+	// CheckRow is a second row with the entity codes (header.entity_code_check_row):
+	// a different code there is a warning. 0 = none.
+	CheckRow int
+	// GroupRows are rows flagging group membership per entity column
+	// (header.group_rows): the row's label names the group, a cell with 1 / x
+	// marks a member.
+	GroupRows []int
+	// EndScanFrom is where last_row: auto starts looking for the end of the
+	// data (the first row of the last statement); 0 = FirstRow.
+	EndScanFrom int
 }
 
 // Detect finds the header row, label columns, value columns and data rows.
@@ -216,6 +242,11 @@ func DetectWith(s *excel.Sheet, ov Overrides) (*Layout, error) {
 		got := strings.Join(strings.Fields(s.Resolved(l.HeaderRow, e.Col).Value), " ")
 		if !strings.EqualFold(got, strings.Join(strings.Fields(e.Header), " ")) {
 			return fail(fmt.Errorf("%w: column %s header is %q, config expects %q", ErrContract, colLetter(e.Col), got, e.Header))
+		}
+		if e.Name != "" && ov.NameRow > 0 {
+			if got := strings.Join(strings.Fields(s.Resolved(ov.NameRow, e.Col).Value), " "); !strings.EqualFold(got, strings.Join(strings.Fields(e.Name), " ")) {
+				return fail(fmt.Errorf("%w: column %s name is %q, config expects %q", ErrContract, colLetter(e.Col), got, e.Name))
+			}
 		}
 	}
 	return l, nil
@@ -360,7 +391,7 @@ func (l *Layout) detectDataRows(s *excel.Sheet, ov Overrides) {
 	}
 	l.EndedBy = "end of sheet"
 	empty := 0
-	for row := max(l.HeaderRow+1, ov.FirstRow); row <= s.MaxRow; row++ {
+	for row := max(l.HeaderRow+1, ov.FirstRow, ov.EndScanFrom); row <= s.MaxRow; row++ {
 		if l.FirstDataRow != 0 && ov.LastRowMarker != nil && l.labelMatches(s, row, ov.LastRowMarker) {
 			l.EndedBy = fmt.Sprintf("marker row %d", row)
 			return
@@ -422,24 +453,48 @@ func (l *Layout) detectValueCols(s *excel.Sheet, ov Overrides) error {
 			}
 		}
 		header := strings.Join(strings.Fields(s.Resolved(l.HeaderRow, col).Value), " ")
-		if skipped(header, ov.Skip) {
+		rowName := ""
+		if ov.NameRow > 0 {
+			rowName = strings.Join(strings.Fields(s.Resolved(ov.NameRow, col).Value), " ")
+		}
+		// columns.skip and columns.types match the header or the name row
+		// (consolidation columns often have a name but no code)
+		texts := []string{header}
+		if rowName != "" {
+			texts = []string{rowName}
+			if header != "" {
+				texts = []string{header, rowName}
+			}
+		}
+		if skipped(texts, ov.Skip) {
+			continue
+		}
+		if ov.FromCol > 0 && header == "" && rowName == "" && !l.hasValueCell(s, col) {
+			l.EmptyCols = append(l.EmptyCols, col) // spacer column inside the configured range
 			continue
 		}
 		code, name := ParseHeader(header)
-		if ov.NameRow > 0 {
-			if n := strings.Join(strings.Fields(s.Resolved(ov.NameRow, col).Value), " "); n != "" {
-				name = n
-			}
+		if rowName != "" {
+			name = rowName
+		}
+		if code == "" { // no code in the header row: the name identifies the column
+			code = name
 		}
 		letter, err := excelize.ColumnNumberToName(col)
 		if err != nil {
 			return fmt.Errorf("column %d: %w", col, err)
 		}
 		typ := ClassifyColumn(header)
+		if header == "" { // a total or consolidation column without code: its name tells
+			typ = ClassifyColumn(rowName)
+		}
+	rules:
 		for _, r := range ov.Types {
-			if r.Pattern.MatchString(header) {
-				typ = r.Type
-				break
+			for _, t := range texts {
+				if r.Pattern.MatchString(t) {
+					typ = r.Type
+					break rules
+				}
 			}
 		}
 		for _, e := range ov.Expect {
@@ -452,13 +507,83 @@ func (l *Layout) detectValueCols(s *excel.Sheet, ov Overrides) error {
 	if len(l.ValueCols) == 0 {
 		return ErrNoValueColumns
 	}
+	l.readGroups(s, ov.GroupRows)
+	l.checkCodes(s, ov.CheckRow)
 	return nil
 }
 
-func skipped(header string, skip []string) bool {
-	for _, s := range skip {
-		if strings.EqualFold(header, strings.Join(strings.Fields(s), " ")) {
+// hasValueCell: a value cell in the column's data rows.
+func (l *Layout) hasValueCell(s *excel.Sheet, col int) bool {
+	for row := l.FirstDataRow; row >= 1 && row <= l.LastDataRow; row++ {
+		if isValueCell(s.Cell(row, col)) {
 			return true
+		}
+	}
+	return false
+}
+
+// groupFlagRe is the membership note after a group name: "Teilkonzern XYZ = 1".
+var groupFlagRe = regexp.MustCompile(`(?i)\s*=\s*(1|x|ja|yes|true)?\s*$`)
+
+// readGroups sets the groups of every value column: per group row, the group
+// name is the first text left of the value columns (without "= 1"), and a
+// member cell holds a non-zero number or x / ja / yes / true.
+func (l *Layout) readGroups(s *excel.Sheet, rows []int) {
+	for _, row := range rows {
+		name := ""
+		for col := 1; col < l.ValueCols[0].Col && name == ""; col++ {
+			name = groupFlagRe.ReplaceAllString(strings.Join(strings.Fields(s.Resolved(row, col).Value), " "), "")
+		}
+		if name == "" {
+			name = fmt.Sprintf("row %d", row)
+		}
+		for i := range l.ValueCols {
+			if isMember(s.Cell(row, l.ValueCols[i].Col)) {
+				l.ValueCols[i].Groups = append(l.ValueCols[i].Groups, name)
+			}
+		}
+	}
+}
+
+func isMember(c excel.Cell) bool {
+	v := strings.ToLower(strings.TrimSpace(c.Value))
+	switch v {
+	case "", "0", "-":
+		return false
+	case "x", "ja", "yes", "true", "wahr":
+		return true
+	}
+	if n, ok := model.NormalizeNumber(v, "de"); ok {
+		if d, err := model.ParseDecimal(n); err == nil {
+			return d.Sign() != 0
+		}
+	}
+	return false
+}
+
+// checkCodes compares every entity code with the check row: a different
+// non-empty code there is a warning (e.g. a renamed company code).
+func (l *Layout) checkCodes(s *excel.Sheet, row int) {
+	if row <= 0 {
+		return
+	}
+	for _, vc := range l.ValueCols {
+		got := strings.Join(strings.Fields(s.Resolved(row, vc.Col).Value), " ")
+		if got == "" || vc.Type != Entity || strings.EqualFold(got, vc.EntityCode) {
+			continue
+		}
+		l.Warnings = append(l.Warnings, Warning{Cell: vc.Letter + fmt.Sprint(row), Entity: vc.EntityCode, Expected: vc.EntityCode, Actual: got,
+			Message: fmt.Sprintf("entity code %q in row %d differs from %q in header row %d (entity_code_check_row)", got, row, vc.EntityCode, l.HeaderRow)})
+	}
+}
+
+// skipped: one of the column's texts (header, name) is in the skip list.
+func skipped(texts []string, skip []string) bool {
+	for _, s := range skip {
+		for _, t := range texts {
+			if strings.EqualFold(t, strings.Join(strings.Fields(s), " ")) {
+				return true
+			}
 		}
 	}
 	return false

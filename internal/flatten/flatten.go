@@ -2,6 +2,7 @@ package flatten
 
 import (
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/ralforion/guv2parquet/internal/excel"
@@ -61,6 +62,7 @@ func Flatten(sh *excel.Sheet, l *layout.Layout, t *hierarchy.Tree, m Meta) Resul
 		for i, vc := range l.ValueCols {
 			r := base
 			r.EntityCode, r.EntityName, r.ColumnType = model.Str(vc.EntityCode), model.StrOrNil(vc.EntityName), model.Str(string(vc.Type))
+			r.EntityGroups = model.StrOrNil(strings.Join(vc.Groups, ";"))
 			if n.TotalPosition == hierarchy.TotalComputed {
 				if sum, ok := childSum(sh, n, vc.Col, m.Values); ok {
 					if sum.InRange() {
@@ -107,11 +109,12 @@ func nodeRecord(n *hierarchy.Node, m Meta) model.Record {
 		labels, codes = append(labels, p.Label), append(codes, p.Code)
 	}
 	r := model.Record{
+		Statement:    model.StrOrNil(n.Statement),
 		PositionCode: model.StrOrNil(n.Code),
 		PositionName: n.Name,
 		Depth:        int32(n.Depth),
 		NodeType:     string(n.Type),
-		IsLeaf:       n.Type == hierarchy.Leaf || n.Type == hierarchy.Thereof,
+		IsLeaf:       n.Type == hierarchy.Leaf || n.Attached(),
 		SortOrder:    int32(sortRow(n)),
 		RecordType:   model.RecordValue,
 		UnitFactor:   m.UnitFactor,
@@ -128,14 +131,17 @@ func nodeRecord(n *hierarchy.Node, m Meta) model.Record {
 	r.SetLevels(labels, codes)
 	rolledUp := n.Type == hierarchy.Aggregate || n.Type == hierarchy.CalcTotal || n.Type == hierarchy.GrandTotal
 	r.SetGrouping(n.Depth, rolledUp)
-	if n.Type == hierarchy.Thereof {
+	switch n.Type {
+	case hierarchy.Thereof:
 		r.RecordType = model.RecordThereof
+	case hierarchy.Ratio: // a percentage as displayed: no unit to scale
+		r.RecordType, r.UnitFactor = model.RecordRatio, 1
 	}
 	if n.TotalPosition != "" {
 		r.TotalPosition = model.Str(string(n.TotalPosition))
 	}
 	if n.Calc != nil {
-		r.CalcFormula, r.CalcSource = model.Str(n.Calc.Formula()), model.Str(string(n.Calc.Source))
+		r.CalcFormula, r.CalcSource = model.StrOrNil(n.Calc.Formula()), model.Str(string(n.Calc.Source)) // no components: NULL
 	}
 	return r
 }

@@ -7,6 +7,7 @@ const (
 	RecordValue         = "value"          // fact row: position × value column
 	RecordCalcComponent = "calc_component" // one component of a calc-total definition
 	RecordThereof       = "thereof"        // "davon" row × value column
+	RecordRatio         = "ratio"          // percentage row ("in %") × value column: no amount, never summed
 )
 
 // node_type values (PLAN §2.2).
@@ -16,6 +17,7 @@ const (
 	NodeCalcTotal  = "calc_total"
 	NodeGrandTotal = "grand_total"
 	NodeThereof    = "thereof"
+	NodeRatio      = "ratio"
 )
 
 // Record is one row of the flat output (PLAN §2.2), in column order. Pointer
@@ -23,6 +25,8 @@ const (
 // unsigned ints, the timestamp is in milliseconds (Dremio-friendly), and
 // value is DECIMAL(38,4) as FIXED_LEN_BYTE_ARRAY(16) (use Decimal.Ptr16).
 type Record struct {
+	Statement *string `parquet:"statement,optional"` // block of the sheet (config statements: Bilanz, GuV, …); NULL without statements
+
 	Lvl1 *string `parquet:"lvl1,optional"`
 	Lvl2 *string `parquet:"lvl2,optional"`
 	Lvl3 *string `parquet:"lvl3,optional"`
@@ -58,6 +62,10 @@ type Record struct {
 	EntityCode *string `parquet:"entity_code,optional"` // NULL on calc_component rows
 	EntityName *string `parquet:"entity_name,optional"`
 	ColumnType *string `parquet:"column_type,optional"` // NULL on calc_component rows
+	// EntityGroups lists the groups (header.group_rows, e.g. subgroups of a
+	// consolidation) the column's entity belongs to, ";"-separated in row
+	// order; NULL for none.
+	EntityGroups *string `parquet:"entity_groups,optional"`
 
 	Value    *[16]byte `parquet:"value,decimal(4:38),optional"`
 	ValueRaw *string   `parquet:"value_raw,optional"`

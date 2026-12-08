@@ -47,7 +47,7 @@ func (t *Tree) searchCalcDefinitions(sh *excel.Sheet, l *layout.Layout, opts Val
 	)
 	for _, n := range t.Nodes {
 		switch {
-		case n.Depth != 1 || n.Type == Thereof:
+		case n.Depth != 1 || n.Attached():
 			continue
 		case n.Type != CalcTotal:
 			sections, since = append(sections, n), append(since, n)

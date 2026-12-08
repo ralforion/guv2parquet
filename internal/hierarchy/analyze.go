@@ -100,8 +100,8 @@ func classify(sh *excel.Sheet, n *Node, c excel.Cell, byRow map[int]*Node, hidde
 		case ref == nil:
 			cf.Problem = fmt.Sprintf("references row %d, which is no position", term.Row)
 			return cf
-		case ref.Type == Thereof:
-			cf.Problem = fmt.Sprintf("references thereof row %d (%q)", ref.Row, ref.Label)
+		case ref.Attached():
+			cf.Problem = fmt.Sprintf("references %s row %d (%q)", ref.Type, ref.Row, ref.Label)
 			return cf
 		}
 		if !isDescendant(ref, n) {

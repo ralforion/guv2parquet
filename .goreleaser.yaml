@@ -34,6 +34,7 @@ archives:
       - LICENSE
       - THIRD-PARTY-NOTICES.md # the binary is static: it redistributes every dependency
       - configs/example-layout.yaml
+      - configs/schema-tapete.yaml
       - configs/guv2parquet.schema.json
       - scripts/duckdb-check.sql
 

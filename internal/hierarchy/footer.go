@@ -208,7 +208,7 @@ func (b *builder) formulaEvidence(r Row, cands []*Node) (footerResult, *Node) {
 				ok = false
 			case n == nil && t.FromRange && (b.sheet == nil || isBlank(b.sheet.Cell(t.Row, t.Col))):
 				continue // empty row inside the range
-			case n == nil || n.Type == Thereof: // also an unlabelled amount inside a range: no exact section sum
+			case n == nil || n.Attached(): // also an unlabelled amount inside a range: no exact section sum
 				ok = false
 			default:
 				refs = append(refs, n)

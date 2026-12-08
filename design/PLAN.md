@@ -50,18 +50,19 @@ Rules:
 
 | Column            | Type (Parquet → Dremio)        | Notes |
 |-------------------|--------------------------------|-------|
+| `statement`       | STRING, nullable               | block of the sheet (config `statements`, §13): `Bilanz`, `GuV`, …; NULL without statements |
 | `lvl1`..`lvl4`    | STRING (UTF8), nullable        | full label "2.1 Text" (code + text) |
 | `lvl1_code`..`lvl4_code` | STRING, nullable        | "2", "2.1", … — stable join keys, label text may change |
 | `position_code`   | STRING, nullable               | code of this node (e.g. `2.1.3`) |
 | `position_name`   | STRING                         | text of this node |
 | `depth`           | INT32                          | 0 = grand total, 1–4 |
-| `node_type`       | STRING                         | `leaf`, `aggregate`, `calc_total`, `grand_total`, `thereof` ("davon" row, §9.9) |
+| `node_type`       | STRING                         | `leaf`, `aggregate`, `calc_total`, `grand_total`, `thereof` ("davon" row, §9.9), `ratio` (percentage row, §13) |
 | `is_leaf`         | BOOLEAN                        | |
 | `grouping_lvl1`..`grouping_lvl4` | INT32, NOT NULL | `1` = level rolled up in this row, `0` = level present or not applicable (SQL `GROUPING(col)`) |
 | `grouping_id`     | INT32, NOT NULL                | bitmask `g1·8 + g2·4 + g3·2 + g4` (SQL `GROUPING_ID`); `0` ⇔ detail row |
 | `sort_order`      | INT32                          | original Excel row order → keeps GuV order in reports |
 | `total_position`  | STRING, nullable               | `header` / `footer` for aggregates — where the total value came from (§4.3); `computed` = Σ children (no values in the sheet, `section_totals.missing_values: sum_children`) |
-| `record_type`     | STRING, NOT NULL               | `value` (normal fact row) / `calc_component` (definition row of a calc total, §4.5) / `thereof` ("davon" row, §9.9) |
+| `record_type`     | STRING, NOT NULL               | `value` (normal fact row) / `calc_component` (definition row of a calc total, §4.5) / `thereof` ("davon" row, §9.9) / `ratio` (percentage row, §13) |
 | `calc_formula`    | STRING, nullable               | calc-total rows: readable definition, e.g. `[EBITDA] - [6]` (§4.5) |
 | `calc_source`     | STRING, nullable               | `config` / `formula` / `value_search` |
 | `comp_seq`        | INT32, nullable                | `calc_component` rows: order of the component |
@@ -71,6 +72,7 @@ Rules:
 | `entity_code`    | STRING                         | from header row; code in parentheses extracted, e.g. `BU 1 Industrie (PC 1000)` → `PC 1000` |
 | `entity_name`    | STRING, nullable               | header text without the code, or 2nd header row |
 | `column_type`     | STRING                         | `entity`, `elimination`, `consolidated`, `sum` |
+| `entity_groups`   | STRING, nullable               | groups of the column's entity from `header.group_rows` (§13), `;`-separated in row order; NULL for none |
 | `value`           | DECIMAL(38,4), nullable        | numeric value; `NULL` for empty cells (decided §9.3) |
 | `value_raw`       | STRING, nullable               | original cell text if not cleanly numeric (`"-"`, `"n/a"`, `"(1.234)"`) |
 | `unit_factor`     | INT32                          | 1 / 1000 (TEUR) — value stored as displayed, factor for scaling |
@@ -362,7 +364,7 @@ Run after flattening; output a report (console summary + `--report report.csv`).
 
 | Check | Severity |
 |-------|----------|
-| Unique key `(entity_code, lvl1..lvl4)` for `value` rows and for `thereof` rows; `(lvl1, comp_seq)` for `calc_component` rows | error |
+| Unique key `(statement, entity_code, lvl1..lvl4)` for `value`, `thereof` and `ratio` rows; `(statement, lvl1, comp_seq)` for `calc_component` rows | error |
 | Grouping flags consistent: monotonic per row, `grouping_lvlN = 1` ⇒ `lvlN IS NULL`, `grouping_id = 0` ⇔ `is_leaf`, `grouping_id` = bitmask of the flags | error |
 | Parent gaps / virtual parents created | warning |
 | Footer totals: caption value ≠ footer value, caption without footer, footer accepted on position/style only | warning |
@@ -421,8 +423,9 @@ CREATE VIEW guv_rows             AS SELECT *, source_file || '|' || source_sheet
   FROM guv;
 CREATE VIEW guv_values           AS SELECT * FROM guv_rows WHERE record_type = 'value';
 CREATE VIEW guv_thereof          AS SELECT * FROM guv_rows WHERE record_type = 'thereof';
+CREATE VIEW guv_ratio            AS SELECT * FROM guv_rows WHERE record_type = 'ratio';
 CREATE VIEW guv_calc_definitions AS
-  SELECT report_key, source_file, period, scenario, lvl1 AS calc_total, comp_seq, comp_type, comp_code, comp_sign, calc_source
+  SELECT report_key, source_file, period, scenario, statement, lvl1 AS calc_total, comp_seq, comp_type, comp_code, comp_sign, calc_source
   FROM guv_rows WHERE record_type = 'calc_component';
 
 -- Level-1 aggregates per entity
@@ -454,15 +457,16 @@ SELECT * FROM guv_calc_definitions ORDER BY report_key, calc_total, comp_seq;
 SELECT t.period, t.scenario, t.source_file, t.entity_code, t.lvl1 AS calc_total, t.value AS sheet_value,
        SUM(d.comp_sign * g.value) AS recomputed
 FROM guv_values t
-JOIN guv_calc_definitions d ON d.report_key = t.report_key AND d.calc_total = t.lvl1
+JOIN guv_calc_definitions d ON d.report_key = t.report_key AND d.statement IS NOT DISTINCT FROM t.statement AND d.calc_total = t.lvl1
 JOIN guv_values g
   ON g.report_key = t.report_key
+ AND g.statement IS NOT DISTINCT FROM t.statement
  AND g.entity_code = t.entity_code
  AND g.lvl2 IS NULL                                     -- level-1 node (section or calc total)
  AND (   (d.comp_type = 'section'    AND g.lvl1_code = d.comp_code)
       OR (d.comp_type = 'calc_total' AND g.lvl1      = d.comp_code))
 WHERE t.node_type = 'calc_total'
-GROUP BY t.report_key, t.period, t.scenario, t.source_file, t.entity_code, t.lvl1, t.value;
+GROUP BY t.report_key, t.period, t.scenario, t.source_file, t.statement, t.entity_code, t.lvl1, t.value;
 
 -- All manual corrections
 SELECT source_cell, position_code, position_name, entity_code, value
@@ -541,3 +545,25 @@ mkdir -p cmd/guv2parquet internal/{config,excel,layout,hierarchy,flatten,validat
 1. Copy an anonymised real sheet into `testdata/private/` and write the `example-layout.yaml` against it.
 2. Implement `inspect` first — it settles the open questions in §9 fast.
 3. Then hierarchy parser with table-driven tests, then flatten → writer.
+
+---
+
+## 13. Consolidation column reports ("Tapete")
+
+A *Spaltenreport* of a consolidation (example from the user: `MusterTapete.xlsx`, structure only, kept out of the repository) shows the single companies, their horizontal sum (`SUMME`, the holding), the consolidation columns — Kapitalkonsolidierung (`KapKo`), Schuldenkonsolidierung (`Schuko`), Aufwands- und Ertragskonsolidierung (`A und E`), `Sonstiges` — and the group (`Gesamt-Konzern` = companies + consolidation columns) side by side, so the way from the single statements to the group statement stays traceable. Its structure:
+
+- **Several statements stacked in one sheet**, each with its own numbering: Bilanz (Aktiva `1`–`23`, Passiva `24`–`42`), GuV `1`–`26` with KPIs (`27 EBITDA`, `in % vom Umsatz`, `Bereinigungen`, `bereinigtes EBITDA`), breakdowns (`G4.5.` / `G9.20.` with items `1`–`6` each) and further notes (`40`–`52`). Codes and even labels repeat between blocks.
+- **Totals below their children, with a code**: `2.1.`, `2.2.`, `2.3.`, then `2 Immaterielle Vermögensgegenstände`. Flat level-1 sums (`5 Anlagevermögen`, `23 A K T I V A`, `10 Zwischensumme (5+6+7+8+9)`) combine earlier level-1 rows.
+- **Totals are values, not formulas** (user, 2026-12-08); they are read as totals with their own values.
+- Header: company codes in row 1 (`Buchungskreis`), subgroup flags in rows 2–3 (`Teilkonzern … = 1`), the codes again in row 7 (one differs: `1001` / `1002`), names in row 8; the total and consolidation columns have a name but no code; empty spacer columns; a prior-year column (`12/31/2025`) right of the group; percentage rows (`in %`).
+
+**Decided (2026-12-08, user):** one Parquet file with a `statement` column (not one file per statement); the prior-year column is left out (`value_cols` up to `Gesamt-Konzern`); subgroup membership as a column `entity_groups` of the fact table; `entity_code` from row 1 (`Buchungskreis`), row 7 only checked.
+
+Implemented:
+- `statements: [{name, first_row, last_row?, hierarchy?}]` (config): top-down, without overlap; `last_row` defaults to the row before the next statement, for the last one to the end of the data (`data.last_row`, or `last_row: auto` scanning from the last statement's first row — blocks are separated by empty rows). Replaces `data.first_row`. Each statement is built as its own tree (`hierarchy.Build` on its rows) with the top-level `hierarchy` keys overridden key by key by its own (`config.MergeHierarchy`; lists and mappings replace whole, `calc_total_definitions: {}` = none), then appended (`Tree.Append` sets `Node.Statement`). Labelled rows between statements → warning. Keys, rollups, calc-total recomputes and the DuckDB / README joins include `statement` (`IS NOT DISTINCT FROM`). `inspect` lists the statements; `--write-config` writes each statement's definitions into it.
+- **Numbered totals below their children**: when a child creates a parent that a *later* row of the same statement carries (`codeIdx` lookahead), the parent is pending, not a gap; that row fills it (`closeTotal`: label, `Row`/`sort_order` and values of the total row, `total_position = footer`) and closes the section (a later child warns "appears after its parent was closed", a total row after other sections warns too).
+- **Flat sums** are calc totals by `calc_total_definitions` per statement (no formulas, so no derivation); an **empty list** declares a calc total without definition — an input line such as `Bereinigungen` that `bereinigtes EBITDA` builds on (`calc_formula` NULL, no value search, no warning). `configs/schema-tapete.yaml` holds the definitions read from the labels; the `calc_total` check confirms or refutes them on real values.
+- **Percentage rows**: `hierarchy.ratio_rows_regex` (default `(?i)^\s*in\s*%`) → `node_type = record_type = ratio`, attached to the position above like a thereof row (§9.9), `unit_factor = 1`, never in a rollup, calc total or column-total check; view `guv_ratio`.
+- **Header**: `columns.skip` / `columns.types` and the built-in classification also use the name row (a column without code is named and classified by it; `entity_code` = name); `KapKo`, `SchuKo`, `A und E` are recognised as `elimination`; blank spacer columns without values inside `value_cols` are left out (`Layout.EmptyCols`); `header.entity_code_check_row` warns per differing code (check `entity_header`); `header.group_rows` → `entity_groups` (group name = row label without `= 1`; member = non-zero number or `x`/`ja`/`yes`/`true`); `columns.expect[].name` pins the name row in a frozen config.
+
+Not done (possible next steps): cross-statement checks (`AKTIVA = PASSIVA`, GuV `Jahresüberschuss` = Bilanz `24.6`); linking breakdown blocks to the position they break down (`G4.5.` ↔ GuV `4.5`); reading the period from the sheet (`B7`).

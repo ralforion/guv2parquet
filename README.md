@@ -6,7 +6,7 @@ Every position × value column becomes one row with its full path (`lvl1`..`lvl4
 
 ## Install
 
-Static binaries for Linux, macOS and Windows (each amd64 and arm64) are attached to each [GitHub release](https://github.com/ralforion/guv2parquet/releases); each archive also holds this README, `LICENSE`, `THIRD-PARTY-NOTICES.md`, `configs/example-layout.yaml`, the config schema `configs/guv2parquet.schema.json` and `scripts/duckdb-check.sql`.
+Static binaries for Linux, macOS and Windows (each amd64 and arm64) are attached to each [GitHub release](https://github.com/ralforion/guv2parquet/releases); each archive also holds this README, `LICENSE`, `THIRD-PARTY-NOTICES.md`, `configs/example-layout.yaml`, `configs/schema-tapete.yaml`, the config schema `configs/guv2parquet.schema.json` and `scripts/duckdb-check.sql`.
 
 ```bash
 gh release download v0.1.0 -R ralforion/guv2parquet -p '*darwin_arm64.tar.gz'   # or linux_amd64, windows_amd64.zip, …
@@ -67,25 +67,57 @@ Exit code is 0 unless something fails. **Inconsistent sheets still convert**: al
 
 Without a config everything is auto-detected (`inspect` shows it):
 
-- **Layout** — header row, code and text column (one cell `2.1 Text` or two columns), data rows, value columns. Header `BU 1 Industrie (PC 1000)` → `entity_code = PC 1000`, `entity_name = BU 1 Industrie`. Column types: `Eliminierung`/`Konsolidierung` → `elimination`, `Gesamt`/`Konzern`/`Total` → `consolidated`, `Summe` → `sum`, else `entity`.
+- **Layout** — header row, code and text column (one cell `2.1 Text` or two columns), data rows, value columns. Header `BU 1 Industrie (PC 1000)` → `entity_code = PC 1000`, `entity_name = BU 1 Industrie`. Column types: `Eliminierung`/`Konsolidierung`/`KapKo`/`SchuKo`/`A und E` → `elimination`, `Gesamt`/`Konzern`/`Total` → `consolidated`, `Summe` → `sum`, else `entity`. A column without code in the header row (`SUMME`, `KapKo`, `Gesamt-Konzern` below a row of company codes) is named — and classified — by its name row; empty spacer columns inside `value_cols` are left out.
 - **Codes** — `1.` → `1`, `2.1.3`, Roman numerals and letters (`IV.`, `A.II`, `2.1.a`); a gap (`2.1.3` without `2.1`) creates a virtual parent with a warning; duplicates are errors. Other formats: `hierarchy.code_regex`.
+- **Totals below their children** — `2.1`, `2.2`, `2.3`, then `2 Immaterielle Vermögensgegenstände`: the numbered row after its positions is their total (`aggregate`, `total_position = footer`, its own row's values and `sort_order`), no gap.
 - **Aggregates vs. calculated totals** by their formulas in the entity columns (never the `Gesamt` column): `=C3+C4` sums its own children → `aggregate`; `=C8+C9+C12+C15` combines other level-1 rows → `calc_total`, whose signed components become `calc_component` rows. Without formulas (pasted values) the definition is found by **value search** across all entity columns (running total or ±combination of sections; ambiguous → warning).
-- **Unnumbered rows** — configured calc totals (`Rohergebnis`, `EBITDA`, …), the grand total (`Jahresergebnis`), **totals at the end of a section** (`Summe 2.1`, `Total Materialaufwand`, `** Materialaufwand`, a `SUM()` over the section, or position + value check; the footer's values become the section's values), and **"davon" rows** (`davon …`, `nachrichtlich …` → `record_type = thereof`, never part of a rollup).
+- **Unnumbered rows** — configured calc totals (`Rohergebnis`, `EBITDA`, …), the grand total (`Jahresergebnis`), **totals at the end of a section** (`Summe 2.1`, `Total Materialaufwand`, `** Materialaufwand`, a `SUM()` over the section, or position + value check; the footer's values become the section's values), **"davon" rows** (`davon …`, `nachrichtlich …` → `record_type = thereof`, never part of a rollup) and **percentage rows** (`in %`, `in % vom Umsatz` → `record_type = ratio` below the position above them, `unit_factor` 1, never summed).
 - **Values** are read from Excel's cached values and stored as exact `DECIMAL(38,4)` (the cached text is parsed without a float detour and rounded half away from zero, like Excel `ROUND`). Numbers stored as text (`1.234,56`, `(1.234)`, `1.234-`) are parsed, `-` → NULL, `#REF!` etc. → NULL + `value_raw` + error.
 - **Manual corrections** (`is_manual`) — a constant among formulas in the same row (entity columns), a yellow/orange fill, or a cell comment.
 
+## Several statements in one sheet (consolidation column reports)
+
+A consolidation *Spaltenreport* ("Tapete") stacks balance sheet, P&L, KPIs and breakdowns in one sheet, each with its own numbering, and puts the companies, the holding sum, the consolidation columns (KapKo, SchuKo, A und E, Sonstiges) and the group side by side (group = companies + consolidation columns). `statements` in the config names the blocks by their rows; codes, calc-total definitions and keys then resolve within each block, and the `statement` column tells them apart in one Parquet file:
+
+```yaml
+header:
+  entity_code_row: 1          # Buchungskreis
+  entity_name_row: 8          # names; SUMME, KapKo, … have no code: the name is the entity_code
+  entity_code_check_row: 7    # the codes again: a different one is a warning
+  group_rows: [2, 3]          # "Teilkonzern XYZ = 1" → entity_groups = "Teilkonzern XYZ"
+data:
+  label: {mode: split, code_col: A, text_col: B}
+  value_cols: "D:AQ"          # up to Gesamt-Konzern (the prior-year column after it is left out)
+statements:
+  - name: Bilanz
+    first_row: 10             # last_row: default the row before the next statement
+    hierarchy:                # these keys replace the top-level hierarchy keys for this block
+      calc_total_definitions:
+        "5": ["+2", "+3", "+4"]                     # 5 Anlagevermögen, a flat sum of level-1 rows
+  - name: GuV
+    first_row: 167
+    hierarchy:
+      calc_total_definitions:
+        "27": ["+10", "-8"]                         # EBITDA
+        Bereinigungen: []                           # an input line: a calc total without definition
+        bereinigtes EBITDA: ["+27", "+Bereinigungen"]
+```
+
+[`configs/schema-tapete.yaml`](configs/schema-tapete.yaml) is the full config for such a report (5 statements: Bilanz, GuV with KPIs, two breakdowns, Zusatzangaben). Totals that are values, not formulas, need their definitions in the config; the `calc_total` check then reports every company where a definition does not match the sheet.
+
 ## Output: one flat Parquet file
 
-One row per *(position × value column)* (`record_type = value`), one per "davon" row × column (`thereof`) and one per component of every calculated total (`calc_component`). Columns (see PLAN §2.2 for all 43):
+One row per *(position × value column)* (`record_type = value`), one per "davon" row × column (`thereof`), one per percentage row × column (`ratio`) and one per component of every calculated total (`calc_component`). Columns (see PLAN §2.2 for all 45):
 
 | Column | Meaning |
 |---|---|
+| `statement` | block of the sheet (`Bilanz`, `GuV`, … from `statements`); NULL without |
 | `lvl1`..`lvl4`, `lvl1_code`..`lvl4_code` | path of the position: full label (`2.1 Roh-, Hilfs- …`) and stable code (`2.1`); deeper levels NULL |
-| `position_code`, `position_name`, `depth`, `node_type`, `is_leaf` | the position itself; `node_type` = `leaf` / `aggregate` / `calc_total` / `grand_total` / `thereof` |
+| `position_code`, `position_name`, `depth`, `node_type`, `is_leaf` | the position itself; `node_type` = `leaf` / `aggregate` / `calc_total` / `grand_total` / `thereof` / `ratio` |
 | `grouping_lvl1`..`grouping_lvl4`, `grouping_id` | SQL `GROUPING` semantics: `1` = level rolled up in this row; `grouping_id` = bitmask: `0` detail (also ragged leaves), `1`/`3`/`7` subtotal at level 3/2/1 (calc totals: `7`), `15` grand total |
 | `sort_order`, `total_position` | Excel row of the caption; `header`/`footer` = where an aggregate's values come from |
-| `record_type`, `calc_formula`, `calc_source`, `comp_*` | `value` / `calc_component` / `thereof`; readable definition `[EBITDA] - [6]`, source `formula` / `value_search` / `config`, components (`comp_seq`, `comp_type` `section`/`calc_total`, `comp_code`, `comp_sign` ±1) |
-| `entity_code`, `entity_name`, `column_type` | value column (NULL on `calc_component` rows) |
+| `record_type`, `calc_formula`, `calc_source`, `comp_*` | `value` / `calc_component` / `thereof` / `ratio`; readable definition `[EBITDA] - [6]`, source `formula` / `value_search` / `config`, components (`comp_seq`, `comp_type` `section`/`calc_total`, `comp_code`, `comp_sign` ±1) |
+| `entity_code`, `entity_name`, `column_type`, `entity_groups` | value column (NULL on `calc_component` rows); `entity_groups` = the entity's groups from `header.group_rows`, `;`-separated, NULL for none |
 | `value`, `value_raw` | `DECIMAL(38,4)` as displayed (see `unit_factor`), NULL for empty cells; original text when not cleanly numeric |
 | `unit_factor`, `currency`, `period`, `scenario` | metadata (`period` is a DATE) |
 | `is_formula`, `formula`, `is_manual`, `source_file`, `source_sheet`, `source_cell`, `load_ts` | audit trail — every number is traceable to its cell; `load_ts` is TIMESTAMP(MILLIS, UTC) |
@@ -99,13 +131,15 @@ Put the files in a Dremio source (S3/MinIO/ADLS/NAS), one folder per scenario/pe
 ```sql
 -- One report = one sheet of one workbook for a period and scenario; a folder
 -- holds many (months, scenarios, --merge files). report_key keeps every join
--- and sum inside one report.
+-- and sum inside one report; statement (Bilanz, GuV, … of one sheet) every
+-- position path.
 CREATE VIEW guv_rows             AS SELECT *, source_file || '|' || source_sheet || '|' || COALESCE(CAST(period AS VARCHAR), '') || '|' || scenario AS report_key
   FROM guv;
 CREATE VIEW guv_values           AS SELECT * FROM guv_rows WHERE record_type = 'value';
 CREATE VIEW guv_thereof          AS SELECT * FROM guv_rows WHERE record_type = 'thereof';
+CREATE VIEW guv_ratio            AS SELECT * FROM guv_rows WHERE record_type = 'ratio';
 CREATE VIEW guv_calc_definitions AS
-  SELECT report_key, source_file, period, scenario, lvl1 AS calc_total, comp_seq, comp_type, comp_code, comp_sign, calc_source
+  SELECT report_key, source_file, period, scenario, statement, lvl1 AS calc_total, comp_seq, comp_type, comp_code, comp_sign, calc_source
   FROM guv_rows WHERE record_type = 'calc_component';
 ```
 
@@ -129,28 +163,36 @@ SELECT * FROM guv_values WHERE grouping_id = 0;
 SELECT c.period, c.lvl1, c.lvl2, c.entity_code, (c.value / p.value) * 100 AS pct_of_parent
 FROM guv_values c
 JOIN guv_values p
-  ON p.report_key = c.report_key AND p.entity_code = c.entity_code AND p.lvl1 = c.lvl1 AND p.grouping_id = 7
+  ON p.report_key = c.report_key AND p.statement IS NOT DISTINCT FROM c.statement
+ AND p.entity_code = c.entity_code AND p.lvl1 = c.lvl1 AND p.grouping_id = 7
 WHERE c.lvl2 IS NOT NULL AND c.grouping_lvl2 = 0 AND c.lvl3 IS NULL;
 
 -- Which sections / totals feed each calculated total
 SELECT * FROM guv_calc_definitions ORDER BY report_key, calc_total, comp_seq;
 
 -- Recompute calculated totals from their definition and compare with the sheet
-SELECT t.period, t.scenario, t.source_file, t.entity_code, t.lvl1 AS calc_total, t.value AS sheet_value,
+SELECT t.period, t.scenario, t.source_file, t.statement, t.entity_code, t.lvl1 AS calc_total, t.value AS sheet_value,
        SUM(d.comp_sign * g.value) AS recomputed
 FROM guv_values t
-JOIN guv_calc_definitions d ON d.report_key = t.report_key AND d.calc_total = t.lvl1
+JOIN guv_calc_definitions d ON d.report_key = t.report_key AND d.statement IS NOT DISTINCT FROM t.statement AND d.calc_total = t.lvl1
 JOIN guv_values g
   ON g.report_key = t.report_key
+ AND g.statement IS NOT DISTINCT FROM t.statement
  AND g.entity_code = t.entity_code
  AND g.lvl2 IS NULL                                     -- level-1 row (section or calc total)
  AND (   (d.comp_type = 'section'    AND g.lvl1_code = d.comp_code)
       OR (d.comp_type = 'calc_total' AND g.lvl1      = d.comp_code))
 WHERE t.node_type = 'calc_total'
-GROUP BY t.report_key, t.period, t.scenario, t.source_file, t.entity_code, t.lvl1, t.value;
+GROUP BY t.report_key, t.period, t.scenario, t.source_file, t.statement, t.entity_code, t.lvl1, t.value;
 
--- "davon" rows (never part of the sums above)
+-- "davon" rows and percentages (never part of the sums above)
 SELECT lvl1, lvl2, lvl3, entity_code, value FROM guv_thereof;
+SELECT statement, lvl1, lvl2, entity_code, value FROM guv_ratio;
+
+-- a subgroup (header.group_rows) per position
+SELECT statement, lvl1, sum(value) FROM guv_values
+WHERE grouping_id = 7 AND ';' || entity_groups || ';' LIKE '%;Teilkonzern XYZ;%'
+GROUP BY ALL;
 
 -- All manual corrections
 SELECT source_cell, position_code, position_name, entity_code, value
@@ -166,18 +208,20 @@ FROM guv_values WHERE is_manual;
 CREATE VIEW guv                  AS SELECT * FROM read_parquet('out/guv.parquet');   -- or 'out/*.parquet'
 -- One report = one sheet of one workbook for a period and scenario; a folder
 -- holds many (months, scenarios, --merge files). report_key keeps every join
--- and sum inside one report.
+-- and sum inside one report; statement (Bilanz, GuV, … of one sheet) every
+-- position path.
 CREATE VIEW guv_rows             AS SELECT *, source_file || '|' || source_sheet || '|' || COALESCE(CAST(period AS VARCHAR), '') || '|' || scenario AS report_key
   FROM guv;
 CREATE VIEW guv_values           AS SELECT * FROM guv_rows WHERE record_type = 'value';
 CREATE VIEW guv_thereof          AS SELECT * FROM guv_rows WHERE record_type = 'thereof';
+CREATE VIEW guv_ratio            AS SELECT * FROM guv_rows WHERE record_type = 'ratio';
 CREATE VIEW guv_calc_definitions AS
-  SELECT report_key, source_file, period, scenario, lvl1 AS calc_total, comp_seq, comp_type, comp_code, comp_sign, calc_source
+  SELECT report_key, source_file, period, scenario, statement, lvl1 AS calc_total, comp_seq, comp_type, comp_code, comp_sign, calc_source
   FROM guv_rows WHERE record_type = 'calc_component';
 
 -- every Dremio query above runs unchanged, e.g. the level-1 rows as a P&L per entity
 -- (one per report: source_file, period and scenario keep several reports apart):
-PIVOT (SELECT source_file, period, scenario, lvl1, sort_order, entity_code, value FROM guv_values WHERE grouping_id = 7)
+PIVOT (SELECT source_file, period, scenario, statement, lvl1, sort_order, entity_code, value FROM guv_values WHERE grouping_id = 7)
 ON entity_code USING sum(value)
 ORDER BY source_file, period, scenario, sort_order;
 
@@ -185,7 +229,7 @@ ORDER BY source_file, period, scenario, sort_order;
 DESCRIBE guv;
 ```
 
-**Checking a converted file.** `scripts/duckdb-check.sql` verifies any output file independently of guv2parquet's own Parquet library: column types, plausible dates, the NULL rules of each `record_type`, the grouping invariants (0/1, monotonic, flag ⇒ level NULL, bitmask, `grouping_id = 0` ⇔ `is_leaf`), unique keys per report, and it reports calc totals that deviate from their definition. It works on a file or folder holding several reports (`--merge`, months, scenarios): keys and joins stay within `source_file`, `source_sheet`, `period`, `scenario`. A failing check exits with code 1:
+**Checking a converted file.** `scripts/duckdb-check.sql` verifies any output file independently of guv2parquet's own Parquet library: column types, plausible dates, the NULL rules of each `record_type`, the grouping invariants (0/1, monotonic, flag ⇒ level NULL, bitmask, `grouping_id = 0` ⇔ `is_leaf`), unique keys per report, and it reports calc totals that deviate from their definition. It works on a file or folder holding several reports (`--merge`, months, scenarios): keys and joins stay within `source_file`, `source_sheet`, `period`, `scenario` and `statement`. A failing check exits with code 1:
 
 ```bash
 make check-parquet FILE=out/guv.parquet
@@ -201,9 +245,9 @@ Run by `convert` and `validate` (PLAN §6). The report CSV has the columns `seve
 | Severity | Checks |
 |---|---|
 | error | unique keys, consistent grouping flags, row counts, `calc_component` references and cycles, calc totals inside the hierarchy, Excel error values, empty/duplicate entity headers, values beyond DECIMAL(38,4) |
-| warning | **rollup** (aggregate ≈ Σ children), **column totals** (`Gesamt`/`Konzern` ≈ Σ entity + elimination columns, `Summe` ≈ Σ entity columns), **calc totals** (sheet ≈ recomputed definition), **net zero** (allocations like `Konzernumlagen` ≈ 0 in the group), hierarchy findings (parent gaps, footers, ambiguous definitions), text in value cells, formulas without cached values |
+| warning | **rollup** (aggregate ≈ Σ children), **column totals** (`Gesamt`/`Konzern` ≈ Σ entity + elimination columns, `Summe` ≈ Σ entity columns; not for percentage rows), **calc totals** (sheet ≈ recomputed definition), **net zero** (allocations like `Konzernumlagen` ≈ 0 in the group), hierarchy findings (parent gaps, footers, ambiguous definitions, rows between statements), entity codes that differ from `entity_code_check_row`, text in value cells, formulas without cached values |
 
-Tolerance is 0.5 in the displayed unit. The rollup and sum checks are how manual corrections that break the totals become visible.
+Keys and checks stay within a statement. Tolerance is 0.5 in the displayed unit. The rollup and sum checks are how manual corrections that break the totals become visible.
 
 ## Config (optional)
 
@@ -218,7 +262,7 @@ guv2parquet convert --in GuV_2026-11.xlsx --config configs/guv.yaml --out out/gu
 
 ```yaml
 sheet: GuV                      # or sheet_index: 0   (--sheet wins)
-header: {entity_code_row: 1, entity_name_row: 2}
+header: {entity_code_row: 1, entity_name_row: 2}   # + entity_code_check_row, group_rows
 data:
   first_row: 2
   last_row: auto                # or a row number
@@ -230,16 +274,19 @@ data:
 columns:
   skip: ["Kommentar"]
   types: {"^Elim": elimination, "^Konzern|^Gesamt": consolidated}
-  expect: [{col: H, header: Gesamt, type: consolidated}]
+  expect: [{col: H, header: Gesamt, type: consolidated}]   # + name: text in entity_name_row
+# statements:                   # blocks with their own numbering (see above), instead of data.first_row
+#   - {name: GuV, first_row: 2, hierarchy: {calc_totals: [EBITDA]}}
 hierarchy:
   code_regex: '^(K\d+)(?:-(\d+))?\s+(.+)$'   # custom codes: groups = segments, last = text
   calc_totals: [Rohergebnis, EBITDA, EBIT, EBT, Jahresüberschuss]
   grand_total: Jahresergebnis
   unnumbered: calc_total        # calc_total | skip | error
   skip_rows_regex: '^(davon|nachrichtlich)'
+  ratio_rows_regex: '(?i)^\s*in\s*%'   # percentage rows → record_type = ratio
   section_totals: {position: auto, style_only: warn, header_with_values: keep_header, sort_order: caption, missing_values: "null"}
   signs: {"4": -1, Personalaufwand: -1}   # expenses shown positive: output value × -1 (sheet-term definitions are adjusted)
-  calc_total_definitions:       # decisive (calc_source = config)
+  calc_total_definitions:       # decisive (calc_source = config); [] = an input line without definition
     Rohergebnis: ["+1", "+2", "-3"]
     EBITDA: ["+Rohergebnis", "-4", "-5"]
 meta: {unit_factor: 1000, currency: EUR, period: 2026-10-31, scenario: ACT}   # --period/--scenario win

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -30,6 +31,7 @@ type Config struct {
 	SheetIndex      *int       `yaml:"sheet_index,omitempty"`
 	Header          Header     `yaml:"header,omitempty"`
 	Data            Data       `yaml:"data,omitempty"`
+	Statements      Statements `yaml:"statements,omitempty"`
 	Columns         Columns    `yaml:"columns,omitempty"`
 	Hierarchy       Hierarchy  `yaml:"hierarchy,omitempty"`
 	Meta            Meta       `yaml:"meta,omitempty"`
@@ -42,7 +44,27 @@ type Config struct {
 type Header struct {
 	EntityCodeRow int `yaml:"entity_code_row,omitempty"`
 	EntityNameRow int `yaml:"entity_name_row,omitempty"`
+	// EntityCodeCheckRow is a second row with the entity codes: a different
+	// code there is a warning.
+	EntityCodeCheckRow int `yaml:"entity_code_check_row,omitempty"`
+	// GroupRows flag group membership per entity (1 / x), e.g. subgroups of
+	// a consolidation; the row label names the group (entity_groups).
+	GroupRows []int `yaml:"group_rows,omitempty"`
 }
+
+// Statement is a block of rows with its own numbering (balance sheet, P&L,
+// KPIs, breakdowns stacked in one sheet): its positions carry the statement
+// name, codes and calc-total definitions resolve within it, and its hierarchy
+// keys override the top-level ones.
+type Statement struct {
+	Name      string    `yaml:"name"`
+	FirstRow  int       `yaml:"first_row"`
+	LastRow   int       `yaml:"last_row,omitempty"` // 0 = up to the next statement / the end of the data
+	Hierarchy Hierarchy `yaml:"hierarchy,omitempty"`
+}
+
+// Statements are the blocks of the sheet, top-down.
+type Statements []Statement
 
 // Data: data rows, label columns, value columns.
 type Data struct {
@@ -76,6 +98,7 @@ type Columns struct {
 type Expect struct {
 	Col    string `yaml:"col"`
 	Header string `yaml:"header"`
+	Name   string `yaml:"name,omitempty"` // text in header.entity_name_row, if set
 	Type   string `yaml:"type,omitempty"`
 }
 
@@ -87,6 +110,7 @@ type Hierarchy struct {
 	GrandTotal           *string       `yaml:"grand_total,omitempty"`
 	Unnumbered           string        `yaml:"unnumbered,omitempty"` // calc_total | skip | error
 	SkipRowsRegex        *string       `yaml:"skip_rows_regex,omitempty"`
+	RatioRowsRegex       *string       `yaml:"ratio_rows_regex,omitempty"` // percentage rows → record_type = ratio
 	SectionTotals        SectionTotals `yaml:"section_totals,omitempty"`
 	CalcTotalDefinitions Definitions   `yaml:"calc_total_definitions,omitempty"`
 	Signs                Signs         `yaml:"signs,omitempty"` // position → -1: values shown positive but subtracted
@@ -110,11 +134,16 @@ type SignRule struct {
 // Signs is a YAML mapping position (code or name) → -1 / 1, in order.
 type Signs []SignRule
 
+// IsZero is what yaml omitempty asks: only unset signs are left out; {} (none,
+// in a statement: instead of the top-level signs) is kept.
+func (s Signs) IsZero() bool { return s == nil }
+
 // UnmarshalYAML reads the mapping in order.
 func (s *Signs) UnmarshalYAML(n *yaml.Node) error {
 	if n.Kind != yaml.MappingNode {
 		return fmt.Errorf("line %d: hierarchy.signs must be a mapping of position to -1 or 1", n.Line)
 	}
+	*s = Signs{}
 	for i := 0; i+1 < len(n.Content); i += 2 {
 		v, err := strconv.Atoi(n.Content[i+1].Value)
 		if err != nil || (v != 1 && v != -1) {
@@ -229,11 +258,16 @@ type Definition struct {
 // Definitions is a YAML mapping kept in document order.
 type Definitions []Definition
 
+// IsZero is what yaml omitempty asks: only unset definitions are left out; {}
+// (none, in a statement: instead of the top-level definitions) is kept.
+func (d Definitions) IsZero() bool { return d == nil }
+
 // UnmarshalYAML reads the mapping in order.
 func (d *Definitions) UnmarshalYAML(n *yaml.Node) error {
 	if n.Kind != yaml.MappingNode {
 		return fmt.Errorf("line %d: calc_total_definitions must be a mapping of calc total to components", n.Line)
 	}
+	*d = Definitions{}
 	for i := 0; i+1 < len(n.Content); i += 2 {
 		var comps []string
 		if err := n.Content[i+1].Decode(&comps); err != nil {
@@ -380,32 +414,81 @@ func (c *Config) Validate() error {
 		}
 		oneOf("columns.expect["+e.Col+"].type", e.Type, columnTypes...)
 	}
-	if c.Hierarchy.MaxLevels != 0 && c.Hierarchy.MaxLevels != hierarchy.MaxLevels {
-		bad("hierarchy.max_levels: only %d is supported", hierarchy.MaxLevels)
-	}
-	oneOf("hierarchy.unnumbered", c.Hierarchy.Unnumbered, unnumberedModes...)
-	if c.Hierarchy.CodeRegex != "" {
-		if _, err := hierarchy.NewCodePattern(c.Hierarchy.CodeRegex); err != nil {
-			bad("hierarchy.code_regex: %v", err)
+	validHierarchy := func(key string, h Hierarchy) {
+		if h.MaxLevels != 0 && h.MaxLevels != hierarchy.MaxLevels {
+			bad("%s.max_levels: only %d is supported", key, hierarchy.MaxLevels)
 		}
-	}
-	re("hierarchy.skip_rows_regex", c.Hierarchy.SkipRowsRegex)
-	st := c.Hierarchy.SectionTotals
-	oneOf("hierarchy.section_totals.position", st.Position, footerPositions...)
-	oneOf("hierarchy.section_totals.style_only", st.StyleOnly, styleOnlyModes...)
-	oneOf("hierarchy.section_totals.header_with_values", st.HeaderWithValues, headerWithValuesModes...)
-	oneOf("hierarchy.section_totals.sort_order", st.SortOrder, sortOrders...)
-	oneOf("hierarchy.section_totals.missing_values", st.MissingValues, missingValuesModes...)
-	re("hierarchy.section_totals.footer_regex", st.FooterRegex)
-	for _, d := range c.Hierarchy.CalcTotalDefinitions {
-		if len(d.Components) == 0 {
-			bad("hierarchy.calc_total_definitions[%s]: no components", d.Name)
-		}
-		for _, comp := range d.Components {
-			if _, _, err := parseComponent(comp); err != nil {
-				bad("hierarchy.calc_total_definitions[%s]: %v", d.Name, err)
+		oneOf(key+".unnumbered", h.Unnumbered, unnumberedModes...)
+		if h.CodeRegex != "" {
+			if _, err := hierarchy.NewCodePattern(h.CodeRegex); err != nil {
+				bad("%s.code_regex: %v", key, err)
+			}
+			if c.depthMode() && key != "hierarchy" {
+				bad("data.label.depth_from: %s and %s.code_regex exclude each other", c.Data.Label.DepthFrom, key)
 			}
 		}
+		re(key+".skip_rows_regex", h.SkipRowsRegex)
+		re(key+".ratio_rows_regex", h.RatioRowsRegex)
+		st := h.SectionTotals
+		oneOf(key+".section_totals.position", st.Position, footerPositions...)
+		oneOf(key+".section_totals.style_only", st.StyleOnly, styleOnlyModes...)
+		oneOf(key+".section_totals.header_with_values", st.HeaderWithValues, headerWithValuesModes...)
+		oneOf(key+".section_totals.sort_order", st.SortOrder, sortOrders...)
+		oneOf(key+".section_totals.missing_values", st.MissingValues, missingValuesModes...)
+		re(key+".section_totals.footer_regex", st.FooterRegex)
+		for _, d := range h.CalcTotalDefinitions {
+			for _, comp := range d.Components {
+				if _, _, err := parseComponent(comp); err != nil {
+					bad("%s.calc_total_definitions[%s]: %v", key, d.Name, err)
+				}
+			}
+		}
+	}
+	validHierarchy("hierarchy", c.Hierarchy)
+	if c.Header.EntityCodeCheckRow < 0 {
+		bad("header.entity_code_check_row: must be a row number")
+	}
+	for _, r := range c.Header.GroupRows {
+		if r < 1 {
+			bad("header.group_rows: %d is no row number", r)
+		}
+	}
+	if len(c.Statements) > 0 {
+		if c.Data.FirstRow > 0 {
+			bad("data.first_row: the first row of statements[0] is the first data row; remove data.first_row")
+		}
+		if last := c.Statements[len(c.Statements)-1]; last.LastRow > 0 && c.Data.LastRow > 0 {
+			bad("data.last_row and the last_row of the last statement (%s) both end the data; keep one", last.Name)
+		}
+		if c.Data.LastRow > 0 && int(c.Data.LastRow) < c.Statements[len(c.Statements)-1].FirstRow {
+			bad("data.last_row %d is before the first row of the last statement", c.Data.LastRow)
+		}
+	}
+	names := map[string]int{}
+	for i, st := range c.Statements {
+		key := fmt.Sprintf("statements[%d]", i)
+		name := strings.TrimSpace(st.Name)
+		switch prev, dup := names[strings.ToLower(name)]; {
+		case name == "":
+			bad("%s.name: empty", key)
+		case dup:
+			bad("%s.name: %q already names statements[%d]", key, st.Name, prev)
+		default:
+			names[strings.ToLower(name)] = i
+		}
+		if st.FirstRow < 1 {
+			bad("%s.first_row: must be a row number", key)
+		}
+		if st.LastRow != 0 && st.LastRow < st.FirstRow {
+			bad("%s.last_row %d is before its first_row %d", key, st.LastRow, st.FirstRow)
+		}
+		if i > 0 {
+			prev := c.Statements[i-1]
+			if st.FirstRow <= prev.FirstRow || (prev.LastRow != 0 && st.FirstRow <= prev.LastRow) {
+				bad("%s (%s) starts in row %d, inside or above statements[%d] (%s); statements go top-down without overlap", key, st.Name, st.FirstRow, i-1, prev.Name)
+			}
+		}
+		validHierarchy(key+".hierarchy", st.Hierarchy)
 	}
 	if c.Meta.UnitFactor < 0 {
 		bad("meta.unit_factor: must be positive")
@@ -495,6 +578,15 @@ func (c *Config) LayoutOverrides() (layout.Overrides, error) {
 		FirstRow: c.Data.FirstRow, LastRow: int(c.Data.LastRow),
 		Mode: layout.LabelMode(c.Data.Label.Mode), Skip: c.Columns.Skip, SkipHidden: c.Data.SkipHidden,
 		EmptyRowsEnd: c.Data.EmptyRowsEnd,
+		CheckRow:     c.Header.EntityCodeCheckRow, GroupRows: c.Header.GroupRows,
+	}
+	if n := len(c.Statements); n > 0 { // the statements span the data area
+		ov.FirstRow = c.Statements[0].FirstRow
+		if last := c.Statements[n-1]; last.LastRow > 0 {
+			ov.LastRow = last.LastRow
+		} else if ov.LastRow == 0 {
+			ov.EndScanFrom = last.FirstRow // last_row: auto ends the last statement
+		}
 	}
 	if c.Data.LastRowMarker != "" {
 		re, err := regexp.Compile(c.Data.LastRowMarker)
@@ -524,7 +616,7 @@ func (c *Config) LayoutOverrides() (layout.Overrides, error) {
 		ov.Types = append(ov.Types, layout.TypeRule{Pattern: re, Type: layout.ColumnType(t.Type)})
 	}
 	for _, e := range c.Columns.Expect {
-		ov.Expect = append(ov.Expect, layout.ExpectedHeader{Col: colNumber(e.Col), Header: e.Header, Type: layout.ColumnType(e.Type)})
+		ov.Expect = append(ov.Expect, layout.ExpectedHeader{Col: colNumber(e.Col), Header: e.Header, Name: e.Name, Type: layout.ColumnType(e.Type)})
 	}
 	if c.depthMode() { // no codes: every labelled row is a position row for the data-row detection
 		ov.Codes = func(label string) (bool, bool) { return false, strings.TrimSpace(label) != "" }
@@ -542,10 +634,61 @@ func (c *Config) LayoutOverrides() (layout.Overrides, error) {
 	return ov, nil
 }
 
-// HierarchyOptions returns the defaults with the configured keys applied.
+// HierarchyOptions returns the defaults with the configured top-level
+// hierarchy keys applied.
 func (c *Config) HierarchyOptions() (hierarchy.Options, error) {
+	return c.hierarchyOptions(c.Hierarchy)
+}
+
+// StatementSpec is one statement with its rows and hierarchy options.
+type StatementSpec struct {
+	Name              string
+	FirstRow, LastRow int // LastRow 0 = to the end of the data area
+	Options           hierarchy.Options
+}
+
+// StatementSpecs returns the statements (nil without), each with the
+// top-level hierarchy keys overridden by its own; a statement without
+// last_row ends before the next one.
+func (c *Config) StatementSpecs() ([]StatementSpec, error) {
+	var specs []StatementSpec
+	for i, st := range c.Statements {
+		o, err := c.hierarchyOptions(MergeHierarchy(c.Hierarchy, st.Hierarchy))
+		if err != nil {
+			return nil, fmt.Errorf("statement %s: %w", st.Name, err)
+		}
+		last := st.LastRow
+		if last == 0 && i+1 < len(c.Statements) {
+			last = c.Statements[i+1].FirstRow - 1
+		}
+		specs = append(specs, StatementSpec{Name: strings.TrimSpace(st.Name), FirstRow: st.FirstRow, LastRow: last, Options: o})
+	}
+	return specs, nil
+}
+
+// MergeHierarchy returns base with every key that over sets replaced (key by
+// key, section_totals too); a list or mapping replaces the whole one —
+// calc_total_definitions: {} means none in this statement.
+func MergeHierarchy(base, over Hierarchy) Hierarchy {
+	out := base
+	mergeFields(reflect.ValueOf(&out).Elem(), reflect.ValueOf(over))
+	return out
+}
+
+func mergeFields(dst, src reflect.Value) {
+	for i := range src.NumField() {
+		f := src.Field(i)
+		switch {
+		case f.Kind() == reflect.Struct:
+			mergeFields(dst.Field(i), f)
+		case !f.IsZero():
+			dst.Field(i).Set(f)
+		}
+	}
+}
+
+func (c *Config) hierarchyOptions(h Hierarchy) (hierarchy.Options, error) {
 	o := hierarchy.DefaultOptions()
-	h := c.Hierarchy
 	if h.CalcTotals != nil {
 		o.CalcTotals = []string(h.CalcTotals)
 	}
@@ -587,6 +730,16 @@ func (c *Config) HierarchyOptions() (hierarchy.Options, error) {
 				return o, fmt.Errorf("%w: hierarchy.skip_rows_regex: %v", ErrInvalid, err)
 			}
 			o.Thereof = re
+		}
+	}
+	if h.RatioRowsRegex != nil {
+		o.Ratio = nil
+		if *h.RatioRowsRegex != "" {
+			re, err := regexp.Compile(*h.RatioRowsRegex)
+			if err != nil {
+				return o, fmt.Errorf("%w: hierarchy.ratio_rows_regex: %v", ErrInvalid, err)
+			}
+			o.Ratio = re
 		}
 	}
 	st := h.SectionTotals
@@ -724,8 +877,12 @@ func FromDetected(base *Config, sheets []string, sh *excel.Sheet, l *layout.Layo
 		c.Sheet = l.Sheet
 	}
 	c.Header.EntityCodeRow = l.HeaderRow
-	c.Data.FirstRow = l.FirstDataRow
-	if c.Data.LastRow != 0 || (c.Data.LastRowMarker == "" && c.Data.EmptyRowsEnd == 0) {
+	statements := len(c.Statements) > 0
+	if !statements { // with statements, their rows are the data area
+		c.Data.FirstRow = l.FirstDataRow
+	}
+	if (!statements || c.Statements[len(c.Statements)-1].LastRow == 0) &&
+		(c.Data.LastRow != 0 || (c.Data.LastRowMarker == "" && c.Data.EmptyRowsEnd == 0)) {
 		c.Data.LastRow = Row(l.LastDataRow) // a configured end marker keeps last_row: auto
 	}
 	c.Data.Label.Mode, c.Data.Label.CodeCol, c.Data.Label.TextCol = string(l.LabelMode), excelizeName(l.CodeCol), ""
@@ -746,11 +903,21 @@ func FromDetected(base *Config, sheets []string, sh *excel.Sheet, l *layout.Layo
 			seen[strings.Join(strings.Fields(h), " ")] = true
 		}
 		for col := l.ValueCols[0].Col; col <= l.ValueCols[n-1].Col; col++ {
+			name := ""
+			if c.Header.EntityNameRow > 0 {
+				name = strings.Join(strings.Fields(sh.Resolved(c.Header.EntityNameRow, col).Value), " ")
+			}
 			if vc, ok := byCol[col]; ok {
-				c.Columns.Expect = append(c.Columns.Expect, Expect{Col: vc.Letter, Header: vc.Header, Type: string(vc.Type)})
+				c.Columns.Expect = append(c.Columns.Expect, Expect{Col: vc.Letter, Header: vc.Header, Name: name, Type: string(vc.Type)})
 				continue
 			}
+			if slices.Contains(l.EmptyCols, col) {
+				continue // spacer: left out without a skip entry
+			}
 			h := strings.Join(strings.Fields(sh.Resolved(l.HeaderRow, col).Value), " ")
+			if h == "" {
+				h = name // columns.skip matches the name row, too
+			}
 			if !seen[h] {
 				seen[h] = true
 				c.Columns.Skip = append(c.Columns.Skip, h)
@@ -764,7 +931,16 @@ func FromDetected(base *Config, sheets []string, sh *excel.Sheet, l *layout.Layo
 	if c.Hierarchy.GrandTotal == nil {
 		c.Hierarchy.GrandTotal = &defs.GrandTotal
 	}
+	// definitions per statement (each written, {} for none, so none
+	// inherits the top-level ones); without statements at the top level
 	c.Hierarchy.CalcTotalDefinitions = nil
+	for i := range c.Statements {
+		c.Statements[i].Hierarchy.CalcTotalDefinitions = Definitions{}
+	}
+	stmt := map[string]int{}
+	for i, st := range c.Statements {
+		stmt[strings.TrimSpace(st.Name)] = i
+	}
 	for _, n := range t.Nodes {
 		if n.Type != hierarchy.CalcTotal || n.Calc == nil {
 			continue
@@ -781,6 +957,10 @@ func FromDetected(base *Config, sheets []string, sh *excel.Sheet, l *layout.Layo
 			}
 			d.Components = append(d.Components, prefix+comp.Code)
 		}
+		if i, ok := stmt[n.Statement]; ok && statements {
+			c.Statements[i].Hierarchy.CalcTotalDefinitions = append(c.Statements[i].Hierarchy.CalcTotalDefinitions, d)
+			continue
+		}
 		c.Hierarchy.CalcTotalDefinitions = append(c.Hierarchy.CalcTotalDefinitions, d)
 	}
 	if c.Meta.UnitFactor == 0 {
@@ -794,25 +974,51 @@ func FromDetected(base *Config, sheets []string, sh *excel.Sheet, l *layout.Layo
 func (c *Config) clone() *Config {
 	d := *c
 	d.SheetIndex = clonePtr(c.SheetIndex)
+	d.Header.GroupRows = slices.Clone(c.Header.GroupRows)
 	d.Columns.Skip = slices.Clone(c.Columns.Skip)
 	d.Columns.Types = slices.Clone(c.Columns.Types)
 	d.Columns.Expect = slices.Clone(c.Columns.Expect)
-	d.Hierarchy.CalcTotals = slices.Clone(c.Hierarchy.CalcTotals)
-	d.Hierarchy.GrandTotal = clonePtr(c.Hierarchy.GrandTotal)
-	d.Hierarchy.SkipRowsRegex = clonePtr(c.Hierarchy.SkipRowsRegex)
-	d.Hierarchy.Signs = slices.Clone(c.Hierarchy.Signs)
-	d.Hierarchy.CalcTotalDefinitions = nil
-	for _, def := range c.Hierarchy.CalcTotalDefinitions {
-		d.Hierarchy.CalcTotalDefinitions = append(d.Hierarchy.CalcTotalDefinitions, Definition{Name: def.Name, Components: slices.Clone(def.Components)})
+	d.Hierarchy = c.Hierarchy.clone()
+	d.Statements = nil
+	for _, st := range c.Statements {
+		st.Hierarchy = st.Hierarchy.clone()
+		d.Statements = append(d.Statements, st)
 	}
-	st := &d.Hierarchy.SectionTotals
-	st.FooterRegex, st.UseFormulas, st.UseStyle = clonePtr(st.FooterRegex), clonePtr(st.UseFormulas), clonePtr(st.UseStyle)
 	d.Values.DashAsZero = clonePtr(c.Values.DashAsZero)
 	d.ManualDetection.FillColors = slices.Clone(c.ManualDetection.FillColors)
 	d.ManualDetection.HardcodedInFormulaRows = clonePtr(c.ManualDetection.HardcodedInFormulaRows)
 	d.ManualDetection.Comments = clonePtr(c.ManualDetection.Comments)
 	d.Validation.NetZeroRegex = clonePtr(c.Validation.NetZeroRegex)
 	return &d
+}
+
+// clone deep-copies the hierarchy keys; nil stays nil (unset), empty stays
+// empty (none).
+func (h Hierarchy) clone() Hierarchy {
+	d := h
+	d.CalcTotals = cloneKeepEmpty(h.CalcTotals)
+	d.GrandTotal = clonePtr(h.GrandTotal)
+	d.SkipRowsRegex = clonePtr(h.SkipRowsRegex)
+	d.RatioRowsRegex = clonePtr(h.RatioRowsRegex)
+	d.Signs = cloneKeepEmpty(h.Signs)
+	d.CalcTotalDefinitions = nil
+	if h.CalcTotalDefinitions != nil {
+		d.CalcTotalDefinitions = Definitions{}
+	}
+	for _, def := range h.CalcTotalDefinitions {
+		d.CalcTotalDefinitions = append(d.CalcTotalDefinitions, Definition{Name: def.Name, Components: slices.Clone(def.Components)})
+	}
+	st := &d.SectionTotals
+	st.FooterRegex, st.UseFormulas, st.UseStyle = clonePtr(st.FooterRegex), clonePtr(st.UseFormulas), clonePtr(st.UseStyle)
+	return d
+}
+
+// cloneKeepEmpty is slices.Clone that keeps an empty list empty (not nil).
+func cloneKeepEmpty[S ~[]E, E any](s S) S {
+	if s == nil {
+		return nil
+	}
+	return append(S{}, s...)
 }
 
 func clonePtr[T any](p *T) *T {

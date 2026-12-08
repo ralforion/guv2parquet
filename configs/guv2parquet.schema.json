@@ -35,6 +35,14 @@
                   "number"
                 ]
               },
+              "name": {
+                "description": "Expected text in header.entity_name_row.",
+                "type": [
+                  "string",
+                  "number",
+                  "null"
+                ]
+              },
               "type": {
                 "description": "Expected column type.",
                 "type": [
@@ -214,6 +222,14 @@
         "null"
       ],
       "properties": {
+        "entity_code_check_row": {
+          "description": "Optional second row with the entity codes: a code that differs from entity_code_row is a warning.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        },
         "entity_code_row": {
           "description": "Row with the value-column headers, e.g. \"BU 1 Industrie (PC 1000)\".",
           "type": [
@@ -229,6 +245,17 @@
             "null"
           ],
           "minimum": 1
+        },
+        "group_rows": {
+          "description": "Rows flagging group membership per entity (1 / x), e.g. subgroups of a consolidation; the row label names the group (\"Teilkonzern XYZ = 1\" → Teilkonzern XYZ), entity_groups lists the entity's groups.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          }
         }
       },
       "additionalProperties": false
@@ -241,15 +268,14 @@
       ],
       "properties": {
         "calc_total_definitions": {
-          "description": "Calc total → its components; decisive (calc_source = config). A component is a section code or calc-total name with sign, e.g. [\"+1\", \"-4\", \"+EBITDA\"].",
+          "description": "Calc total → its components; decisive (calc_source = config). A component is a section code or calc-total name with sign, e.g. [\"+1\", \"-4\", \"+EBITDA\"]; [] = a calc total without definition (an input line).",
           "type": [
             "object",
             "null"
           ],
           "additionalProperties": {
-            "description": "Components with sign, in order.",
+            "description": "Components with sign, in order; [] = no definition (an input line others build on).",
             "type": "array",
-            "minItems": 1,
             "items": {
               "type": [
                 "string",
@@ -296,6 +322,13 @@
           "enum": [
             4,
             null
+          ]
+        },
+        "ratio_rows_regex": {
+          "description": "Unnumbered percentage rows (default (?i)^\\s*in\\s*%: \"in %\", \"in % vom Umsatz\") are kept as record_type = ratio below the position above them, unit_factor 1, never summed; \"\" switches it off.",
+          "type": [
+            "string",
+            "null"
           ]
         },
         "section_totals": {
@@ -523,6 +556,247 @@
         "null"
       ],
       "minimum": 0
+    },
+    "statements": {
+      "description": "Blocks of rows with their own numbering, top-down (balance sheet, P&L, KPIs, breakdowns in one sheet): the statement column names the block, codes and calc-total definitions resolve within it. Replaces data.first_row.",
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "object",
+        "properties": {
+          "first_row": {
+            "description": "First row of the statement.",
+            "type": "integer",
+            "minimum": 1
+          },
+          "hierarchy": {
+            "description": "Hierarchy keys for this statement; each key set here replaces the top-level one (calc_total_definitions: {} = none).",
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "calc_total_definitions": {
+                "description": "Calc total → its components; decisive (calc_source = config). A component is a section code or calc-total name with sign, e.g. [\"+1\", \"-4\", \"+EBITDA\"]; [] = a calc total without definition (an input line).",
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "additionalProperties": {
+                  "description": "Components with sign, in order; [] = no definition (an input line others build on).",
+                  "type": "array",
+                  "items": {
+                    "type": [
+                      "string",
+                      "number"
+                    ],
+                    "pattern": "[^\\s+\\-−]"
+                  }
+                }
+              },
+              "calc_totals": {
+                "description": "Names of unnumbered calc totals, e.g. EBITDA.",
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                }
+              },
+              "code_regex": {
+                "description": "Custom code parser: the capture groups are the code segments, the last group (or one named text) is the text. The built-in parser already handles 1. / 1.1 / IV. / A.II / 2.1.a.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "grand_total": {
+                "description": "Name of the grand total row, e.g. Jahresergebnis.",
+                "type": [
+                  "string",
+                  "number",
+                  "null"
+                ]
+              },
+              "max_levels": {
+                "description": "Number of levels (lvl1..lvl4); only 4 is supported.",
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "enum": [
+                  4,
+                  null
+                ]
+              },
+              "ratio_rows_regex": {
+                "description": "Unnumbered percentage rows (default (?i)^\\s*in\\s*%: \"in %\", \"in % vom Umsatz\") are kept as record_type = ratio below the position above them, unit_factor 1, never summed; \"\" switches it off.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "section_totals": {
+                "description": "Totals at the end of a section (footers).",
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "footer_regex": {
+                    "description": "Footer label regex; a named group ref names the section. \"\" switches the text signal off.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "header_with_values": {
+                    "description": "Caption and footer both have values: keep_header, keep_footer or error.",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "enum": [
+                      "keep_header",
+                      "keep_footer",
+                      "error",
+                      null
+                    ]
+                  },
+                  "missing_values": {
+                    "description": "Caption without values and a footer: null (with a warning) or sum_children (total_position = computed).",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "enum": [
+                      "null",
+                      "sum_children",
+                      null
+                    ]
+                  },
+                  "position": {
+                    "description": "auto / footer = recognise footer totals; header = never.",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "enum": [
+                      "auto",
+                      "header",
+                      "footer",
+                      null
+                    ]
+                  },
+                  "sort_order": {
+                    "description": "sort_order of a section with footer: caption, or footer (the total below its children).",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "enum": [
+                      "caption",
+                      "footer",
+                      null
+                    ]
+                  },
+                  "style_only": {
+                    "description": "Footer recognised by position / style only: accept, warn or ignore.",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "enum": [
+                      "accept",
+                      "warn",
+                      "ignore",
+                      null
+                    ]
+                  },
+                  "use_formulas": {
+                    "description": "SUM ranges / + references that cover one open section mark a footer.",
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  },
+                  "use_style": {
+                    "description": "Bold, top border or double underline as supporting signal.",
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              },
+              "signs": {
+                "description": "Position (code or name) → -1 for expenses shown positive but subtracted: flips the position and everything below it; the closest override wins (1 exempts a part).",
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "additionalProperties": {
+                  "description": "-1 flips the sign, 1 keeps it (exempts a part below a flipped position).",
+                  "type": "integer",
+                  "enum": [
+                    -1,
+                    1
+                  ]
+                }
+              },
+              "skip_rows_regex": {
+                "description": "Rows matching this regex (e.g. davon) are kept as record_type = thereof; \"\" switches it off.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "unnumbered": {
+                "description": "Other unnumbered rows: calc_total (with a warning), skip / warn+skip, or error.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "calc_total",
+                  "skip",
+                  "warn+skip",
+                  "error",
+                  null
+                ]
+              }
+            },
+            "additionalProperties": false
+          },
+          "last_row": {
+            "description": "Last row of the statement; default: the row before the next statement, for the last one the end of the data (data.last_row).",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "name": {
+            "description": "Statement name, e.g. Bilanz, GuV (column statement).",
+            "type": [
+              "string",
+              "number"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "first_row"
+        ],
+        "additionalProperties": false
+      }
     },
     "validation": {
       "description": "Parameters of the validation checks.",

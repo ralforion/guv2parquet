@@ -59,7 +59,6 @@ func TestConfigDefinitionErrors(t *testing.T) {
 		{ConfigDefinition{Name: "2", Components: []ConfigComponent{{1, "9"}}}, `"2": component "9" is no level-1 row`},
 		{ConfigDefinition{Name: "2", Components: []ConfigComponent{{1, "2"}}}, `"2" references itself`},
 		{ConfigDefinition{Name: "2", Components: []ConfigComponent{{2, "1"}}}, `component "1" has sign 2`},
-		{ConfigDefinition{Name: "2"}, `"2" has no components`},
 	}
 	for _, tt := range tests {
 		opts := DefaultOptions()

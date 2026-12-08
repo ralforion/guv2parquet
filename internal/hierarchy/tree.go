@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/ralforion/guv2parquet/internal/excel"
@@ -22,11 +23,16 @@ const (
 	CalcTotal  NodeType = "calc_total"
 	GrandTotal NodeType = "grand_total"
 	Thereof    NodeType = "thereof" // "davon" row, record_type = thereof (PLAN §9.9)
+	Ratio      NodeType = "ratio"   // percentage row ("in %"), record_type = ratio: no amount, never summed
 )
 
 // DefaultThereofPattern matches informational "davon"/"nachrichtlich" rows
 // (config key hierarchy.skip_rows_regex).
 const DefaultThereofPattern = `(?i)^\s*(davon|nachrichtlich)`
+
+// DefaultRatioPattern matches percentage rows below a position ("in %",
+// "in % vom Umsatz"; config key hierarchy.ratio_rows_regex).
+const DefaultRatioPattern = `(?i)^\s*in\s*%`
 
 // UnnumberedPolicy says what happens to an unnumbered row that matches neither
 // the calc-total list nor the grand-total name (PLAN §4.2 step 5).
@@ -45,6 +51,7 @@ type Options struct {
 	GrandTotal  string   // name of the unnumbered grand total row ("" = none)
 	Unnumbered  UnnumberedPolicy
 	Thereof     *regexp.Regexp     // unnumbered rows whose text matches become thereof nodes; nil = off
+	Ratio       *regexp.Regexp     // unnumbered rows whose text matches become ratio nodes; nil = off
 	Codes       *CodePattern       // custom code parser (config code_regex); nil = built-in (PLAN §9.1)
 	SkipHidden  bool               // hidden data rows are left out (config data.skip_hidden, PLAN §4.4)
 	DepthFrom   string             // "" / "code" (default), "indent" or "spaces" (config data.label.depth_from)
@@ -77,6 +84,7 @@ func DefaultOptions() Options {
 		GrandTotal:  "Jahresergebnis",
 		Unnumbered:  AttachCalcTotal,
 		Thereof:     regexp.MustCompile(DefaultThereofPattern),
+		Ratio:       regexp.MustCompile(DefaultRatioPattern),
 		Footer:      DefaultFooterOptions(),
 		ValueSearch: DefaultValueSearchOptions(),
 		Amounts:     Amounts{Locale: "de"},
@@ -85,21 +93,24 @@ func DefaultOptions() Options {
 
 // Node is one position. Rows are 1-based Excel rows.
 type Node struct {
-	Code     string // normalised code ("2.1"); "" for unnumbered nodes
-	RawCode  string // code as written ("2.1", "1."); "" for unnumbered/virtual
-	Name     string // position text
-	Label    string // full label for lvlN: raw code + " " + name, or the name alone
-	Depth    int    // 1..4; 0 for the grand total
-	Type     NodeType
-	Row      int     // source row; for virtual nodes the row of their first child
-	SortRow  int     // row for sort_order: Row, or the footer row with section_totals.sort_order: footer
-	Sign     int     // output sign of the values: -1 via hierarchy.signs, else +1 (0 = +1 before Build)
-	Ref      string  // label cell reference ("A5"); "" for virtual nodes
-	Virtual  bool    // created for a parent gap
-	Kind     SegKind // numbering scheme of the node's own (last) code segment, resolved; 0 if unnumbered
-	Parent   *Node
-	Children []*Node // hierarchy children (never thereof nodes)
-	Thereof  []*Node // "davon" rows of this position, in sheet order
+	Code    string // normalised code ("2.1"); "" for unnumbered nodes
+	RawCode string // code as written ("2.1", "1."); "" for unnumbered/virtual
+	Name    string // position text
+	Label   string // full label for lvlN: raw code + " " + name, or the name alone
+	Depth   int    // 1..4; 0 for the grand total
+	Type    NodeType
+	Row     int    // source row; for virtual nodes the row of their first child
+	SortRow int    // row for sort_order: Row, or the footer row with section_totals.sort_order: footer
+	Sign    int    // output sign of the values: -1 via hierarchy.signs, else +1 (0 = +1 before Build)
+	Ref     string // label cell reference ("A5"); "" for virtual nodes
+	Virtual bool   // created for a parent gap
+	// Statement is the block of the sheet the node belongs to (config
+	// statements, set by Tree.Append); "" without statements.
+	Statement string
+	Kind      SegKind // numbering scheme of the node's own (last) code segment, resolved; 0 if unnumbered
+	Parent    *Node
+	Children  []*Node // hierarchy children (never thereof nodes)
+	Thereof   []*Node // "davon" and ratio rows of this position, in sheet order
 
 	Formulas     []CellFormula // analysed formulas of the entity columns (Build only)
 	FormulaClass FormulaClass  // consensus of Formulas
@@ -110,7 +121,15 @@ type Node struct {
 	FooterRef     string        // label cell of the footer row
 
 	ownKind SegKind // context-free kind of the last segment (may be SegAmbiguous)
+	// pending: a parent created for its children whose own numbered row
+	// follows them (a total below its section); no parent gap.
+	pending bool
 }
+
+// Attached reports a row that belongs to the position above it without being
+// part of the hierarchy: a thereof or ratio row. It is never a child, a
+// section or a calc-total component.
+func (n *Node) Attached() bool { return n.Type == Thereof || n.Type == Ratio }
 
 // Path returns the nodes from level 1 down to n. The grand total has an empty path.
 func (n *Node) Path() []*Node {
@@ -141,6 +160,20 @@ type Tree struct {
 	Warnings    []Warning
 	Decisions   []Decision // how each unnumbered row was handled (for inspect)
 	SkippedRows []int      // hidden data rows left out because of Options.SkipHidden
+}
+
+// Append adds the tree of one statement (a block of the sheet with its own
+// numbering) to t: its nodes, tagged with the statement name, its warnings,
+// decisions and skipped rows. Codes and definitions were resolved within the
+// statement.
+func (t *Tree) Append(s *Tree, statement string) {
+	for _, n := range s.Nodes {
+		n.Statement = statement
+	}
+	t.Nodes = append(t.Nodes, s.Nodes...)
+	t.Warnings = append(t.Warnings, s.Warnings...)
+	t.Decisions = append(t.Decisions, s.Decisions...)
+	t.SkippedRows = append(t.SkippedRows, s.SkippedRows...)
 }
 
 // Find returns the node with the normalised code, or nil.
@@ -241,6 +274,7 @@ func buildRows(rows []Row, opts Options, sh *excel.Sheet) (*Tree, error) {
 		thereofs:   map[*Node]map[string]*Node{},
 		byRow:      map[int]*Node{},
 		rowByNum:   map[int]Row{},
+		codeIdx:    map[string][]int{},
 	}
 	for _, name := range opts.CalcTotals {
 		b.calcTotals[foldName(name)] = true
@@ -261,6 +295,7 @@ func buildRows(rows []Row, opts Options, sh *excel.Sheet) (*Tree, error) {
 		b.rowByNum[r.Row] = r
 		if c, _, ok := b.parse(r); ok {
 			b.depths[i] = c.Depth()
+			b.codeIdx[c.String()] = append(b.codeIdx[c.String()], i)
 		}
 	}
 	for i, r := range rows {
@@ -296,6 +331,7 @@ type builder struct {
 	rowByNum   map[int]Row                // input rows by row number
 	depths     []int                      // code depth per input row; 0 = unnumbered
 	synth      map[int]Code               // depth mode: positional code per row; nil = codes from the sheet
+	codeIdx    map[string][]int           // normalised code → indexes of the input rows with it
 	sheet      *excel.Sheet               // nil = rows only (BuildRows)
 	errs       []error
 }
@@ -310,12 +346,15 @@ func (b *builder) fail(err error, r Row, format string, args ...any) {
 
 func (b *builder) add(idx int, r Row) {
 	code, text, numbered := b.parse(r)
-	if !numbered && b.opts.Thereof != nil && b.opts.Thereof.MatchString(text) {
-		b.addThereof(r, text)
-		return
-	}
 	if !numbered {
-		b.addUnnumbered(idx, r, text)
+		switch {
+		case b.opts.Ratio != nil && b.opts.Ratio.MatchString(text):
+			b.addAttached(r, text, Ratio)
+		case b.opts.Thereof != nil && b.opts.Thereof.MatchString(text):
+			b.addAttached(r, text, Thereof)
+		default:
+			b.addUnnumbered(idx, r, text)
+		}
 		return
 	}
 	if code.Depth() > MaxLevels {
@@ -324,7 +363,14 @@ func (b *builder) add(idx int, r Row) {
 	}
 	key := code.String()
 	if prev, ok := b.byCode[key]; ok {
-		b.fail(ErrDuplicate, r, "code %s already used in %s", key, prev.Ref)
+		switch {
+		case prev.pending:
+			b.closeTotal(r, prev, code, text)
+		case prev.Virtual:
+			b.fail(ErrDuplicate, r, "code %s already used by the parent created for row %d", key, prev.Row)
+		default:
+			b.fail(ErrDuplicate, r, "code %s already used in %s", key, prev.Ref)
+		}
 		return
 	}
 	n := &Node{
@@ -332,7 +378,7 @@ func (b *builder) add(idx int, r Row) {
 		Depth: code.Depth(), Row: r.Row, Ref: r.Ref, ownKind: code.Kinds[len(code.Kinds)-1],
 	}
 	if n.Depth > 1 {
-		parent := b.parentFor(r, code)
+		parent := b.parentFor(idx, r, code)
 		n.Parent = parent
 		parent.Children = append(parent.Children, n)
 	}
@@ -366,30 +412,52 @@ func (b *builder) siblingNamed(n *Node) *Node {
 	return nil
 }
 
-// addThereof attaches a "davon" row to the position row above it, one level
-// deeper. It does not open a section: the next position continues normally.
-func (b *builder) addThereof(r Row, name string) {
+// closeTotal makes the numbered row r the total of section x, which was
+// created when its children came first (a total below its section, as in a
+// consolidation "Spaltenreport"): x takes the row's label and its values
+// (total_position = footer, sort_order at the row), and the section is closed.
+func (b *builder) closeTotal(r Row, x *Node, code Code, text string) {
+	if b.stack[x.Depth] != x {
+		b.warn(r, "total row of %s follows positions outside its section; attached to it", x.Code)
+	}
+	x.pending, x.Virtual = false, false
+	x.RawCode, x.Name, x.Label, x.Ref, x.Row = code.Raw, text, label(code.Raw, text), r.Ref, r.Row
+	x.FooterRow, x.FooterRef, x.TotalPosition = r.Row, r.Ref, TotalFooter
+	b.byRow[r.Row] = x
+	for d := x.Depth + 1; d <= MaxLevels; d++ {
+		b.stack[d] = nil
+	}
+	if b.stack[x.Depth] == x {
+		b.stack[x.Depth] = nil // a later child of x is reported (appears after its parent was closed)
+	}
+	b.last = x
+}
+
+// addAttached attaches a "davon" (thereof) or percentage (ratio) row to the
+// position row above it, one level deeper. It does not open a section: the
+// next position continues normally.
+func (b *builder) addAttached(r Row, name string, typ NodeType) {
 	owner := b.last
 	switch {
 	case owner == nil:
-		b.warn(r, "thereof row %q has no position above it; skipped", name)
+		b.warn(r, "%s row %q has no position above it; skipped", typ, name)
 		b.decide(r, name, "skipped", "")
 		return
 	case owner.Type == GrandTotal:
-		b.warn(r, "thereof row %q below the grand total cannot get its own level; skipped", name)
+		b.warn(r, "%s row %q below the grand total cannot get its own level; skipped", typ, name)
 		b.decide(r, name, "skipped", "")
 		return
 	case owner.Depth >= MaxLevels:
-		b.warn(r, "thereof row %q below level-%d position %s cannot get its own level; skipped", name, MaxLevels, owner.Code)
+		b.warn(r, "%s row %q below level-%d position %s cannot get its own level; skipped", typ, name, MaxLevels, owner.Code)
 		b.decide(r, name, "skipped", "")
 		return
 	}
 	folded := foldName(name)
 	if prev, ok := b.thereofs[owner][folded]; ok {
-		b.fail(ErrDuplicate, r, "thereof row %q of %s already used in %s", name, owner.Label, prev.Ref)
+		b.fail(ErrDuplicate, r, "%s row %q of %s already used in %s", typ, name, owner.Label, prev.Ref)
 		return
 	}
-	n := &Node{Name: name, Label: name, Depth: owner.Depth + 1, Type: Thereof, Row: r.Row, Ref: r.Ref, Parent: owner}
+	n := &Node{Name: name, Label: name, Depth: owner.Depth + 1, Type: typ, Row: r.Row, Ref: r.Ref, Parent: owner}
 	owner.Thereof = append(owner.Thereof, n)
 	if b.thereofs[owner] == nil {
 		b.thereofs[owner] = map[string]*Node{}
@@ -397,7 +465,7 @@ func (b *builder) addThereof(r Row, name string) {
 	b.thereofs[owner][folded] = n
 	b.t.Nodes = append(b.t.Nodes, n)
 	b.byRow[r.Row] = n
-	b.decide(r, name, "thereof", owner.Label)
+	b.decide(r, name, string(typ), owner.Label)
 }
 
 // parse extracts code and text: split mode has them in two cells, combined
@@ -427,8 +495,10 @@ func (b *builder) parse(r Row) (Code, string, bool) {
 
 // parentFor returns the parent of a depth ≥ 2 code: the open node on the stack,
 // an earlier node with that code (section re-opened → warning), or a virtual
-// parent created for the gap (warning).
-func (b *builder) parentFor(r Row, code Code) *Node {
+// parent created for the gap (warning) — unless a later row of the input
+// (after idx) has the parent's code: then the parent's total row follows its
+// children (closeTotal) and there is no gap.
+func (b *builder) parentFor(idx int, r Row, code Code) *Node {
 	pc := code.ParentCode()
 	if open := b.stack[code.Depth()-1]; open != nil && open.Code == pc {
 		return open
@@ -440,11 +510,14 @@ func (b *builder) parentFor(r Row, code Code) *Node {
 	pcode := code.Parent() // not re-parsed: "B" of "B.ii.1" alone is no valid code
 	v := &Node{Code: pc, Label: pc, Depth: pcode.Depth(), Row: r.Row, Virtual: true, ownKind: pcode.Kinds[len(pcode.Kinds)-1]}
 	if v.Depth > 1 { // resolve the grandparent first: nodes and warnings top-down
-		gp := b.parentFor(r, pcode)
+		gp := b.parentFor(idx, r, pcode)
 		v.Parent = gp
 		gp.Children = append(gp.Children, v)
 	}
-	b.warn(r, "parent gap: position %s has no parent row %s; virtual parent created", code, pc)
+	v.pending = slices.ContainsFunc(b.codeIdx[pc], func(i int) bool { return i > idx })
+	if !v.pending {
+		b.warn(r, "parent gap: position %s has no parent row %s; virtual parent created", code, pc)
+	}
 	b.push(v)
 	return v
 }

@@ -42,6 +42,11 @@ func runInspect(cmd *cobra.Command, o *inspectOptions) error {
 	}
 	treeErr := p.buildTree()
 	if treeErr == nil {
+		if specs, err := cfg.StatementSpecs(); err == nil && len(specs) > 0 {
+			if err := printStatements(&buf, specs, p.layout, p.tree); err != nil {
+				return err
+			}
+		}
 		if err := printHierarchy(&buf, p.tree, o.rows); err != nil {
 			return err
 		}
@@ -111,10 +116,29 @@ func printInspect(out io.Writer, path string, sheets []string, sh *excel.Sheet, 
 		return err
 	}
 
-	p("\nValue columns (%d):\n", len(l.ValueCols))
-	p("  COL\tTYPE\tENTITY_CODE\tENTITY_NAME\tHEADER\n")
+	groups := false
 	for _, vc := range l.ValueCols {
-		p("  %s\t%s\t%s\t%s\t%s\n", vc.Letter, vc.Type, vc.EntityCode, vc.EntityName, vc.Header)
+		groups = groups || len(vc.Groups) > 0
+	}
+	p("\nValue columns (%d):\n", len(l.ValueCols))
+	if groups {
+		p("  COL\tTYPE\tENTITY_CODE\tENTITY_NAME\tHEADER\tGROUPS\n")
+	} else {
+		p("  COL\tTYPE\tENTITY_CODE\tENTITY_NAME\tHEADER\n")
+	}
+	for _, vc := range l.ValueCols {
+		if groups {
+			p("  %s\t%s\t%s\t%s\t%s\t%s\n", vc.Letter, vc.Type, vc.EntityCode, vc.EntityName, vc.Header, strings.Join(vc.Groups, ";"))
+		} else {
+			p("  %s\t%s\t%s\t%s\t%s\n", vc.Letter, vc.Type, vc.EntityCode, vc.EntityName, vc.Header)
+		}
+	}
+	if len(l.EmptyCols) > 0 {
+		empty := make([]string, len(l.EmptyCols))
+		for i, c := range l.EmptyCols {
+			empty[i] = colName(c)
+		}
+		p("  (empty spacer columns left out: %s)\n", strings.Join(empty, ", "))
 	}
 	if err := tw.Flush(); err != nil {
 		return err
@@ -165,8 +189,11 @@ func printInspect(out io.Writer, path string, sheets []string, sh *excel.Sheet, 
 	}
 
 	missing, errs := cellIssues(sh, l)
-	if len(missing) > 0 || len(errs) > 0 {
+	if len(missing) > 0 || len(errs) > 0 || len(l.Warnings) > 0 {
 		p("\nWarnings:\n")
+		for _, w := range l.Warnings {
+			p("  %s: %s\n", w.Cell, w.Message)
+		}
 		if len(missing) > 0 {
 			p("  formula cells without cached value (save the file in Excel): %d (%s)\n", len(missing), refList(missing))
 		}

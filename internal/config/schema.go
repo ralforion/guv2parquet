@@ -92,11 +92,14 @@ const (
 // items of a list. buildSchema fails on a key without entry or an entry
 // without key, so new config keys cannot miss the schema.
 var fields = map[string]field{
-	"sheet":                  {desc: "Sheet to read, by name. --sheet wins; excludes sheet_index.", text: true},
-	"sheet_index":            {desc: "Sheet to read, 0-based. Excludes sheet.", min: minimum(0)},
-	"header":                 {desc: "Rows of the value-column headers."},
-	"header.entity_code_row": {desc: `Row with the value-column headers, e.g. "BU 1 Industrie (PC 1000)".`, min: minimum(1)},
-	"header.entity_name_row": {desc: "Optional second header row with the entity names.", min: minimum(1)},
+	"sheet":                        {desc: "Sheet to read, by name. --sheet wins; excludes sheet_index.", text: true},
+	"sheet_index":                  {desc: "Sheet to read, 0-based. Excludes sheet.", min: minimum(0)},
+	"header":                       {desc: "Rows of the value-column headers."},
+	"header.entity_code_row":       {desc: `Row with the value-column headers, e.g. "BU 1 Industrie (PC 1000)".`, min: minimum(1)},
+	"header.entity_name_row":       {desc: "Optional second header row with the entity names.", min: minimum(1)},
+	"header.entity_code_check_row": {desc: "Optional second row with the entity codes: a code that differs from entity_code_row is a warning.", min: minimum(1)},
+	"header.group_rows": {desc: "Rows flagging group membership per entity (1 / x), e.g. subgroups of a consolidation; " +
+		`the row label names the group ("Teilkonzern XYZ = 1" → Teilkonzern XYZ), entity_groups lists the entity's groups.`, min: minimum(1)},
 
 	"data":                 {desc: "Data rows, label columns and value columns."},
 	"data.first_row":       {desc: "First data row.", min: minimum(1)},
@@ -113,22 +116,32 @@ var fields = map[string]field{
 		pattern: `^\s*[A-Za-z]{1,3}\s*(:\s*[A-Za-z]{1,3}\s*)?$`, hint: `%q is no column range like C:H`},
 	"data.skip_hidden": {desc: "Leave hidden rows and columns out."},
 
+	"statements": {desc: "Blocks of rows with their own numbering, top-down (balance sheet, P&L, KPIs, breakdowns in one sheet): " +
+		"the statement column names the block, codes and calc-total definitions resolve within it. Replaces data.first_row."},
+	"statements[].name":      {desc: "Statement name, e.g. Bilanz, GuV (column statement).", text: true},
+	"statements[].first_row": {desc: "First row of the statement.", min: minimum(1)},
+	"statements[].last_row":  {desc: "Last row of the statement; default: the row before the next statement, for the last one the end of the data (data.last_row).", min: minimum(1)},
+	"statements[].hierarchy": {desc: "Hierarchy keys for this statement; each key set here replaces the top-level one (calc_total_definitions: {} = none)."},
+
 	"columns":                 {desc: "Selection and classification of the value columns."},
 	"columns.skip":            {desc: "Header texts of value columns to ignore, e.g. Kommentar.", text: true},
 	"columns.types":           {desc: "Header regex → column type, in order; the first match wins, before the built-in rules."},
 	"columns.expect":          {desc: "Contract, written by inspect --write-config: a changed header (or type) fails the run."},
 	"columns.expect[].col":    {desc: "Column letter.", pattern: colPattern, hint: colHint},
 	"columns.expect[].header": {desc: "Expected header text.", text: true},
+	"columns.expect[].name":   {desc: "Expected text in header.entity_name_row.", text: true},
 	"columns.expect[].type":   {desc: "Expected column type.", enum: columnTypes},
 
 	"hierarchy":            {desc: `Positions, calc totals, footer totals and "davon" rows.`},
 	"hierarchy.max_levels": {desc: "Number of levels (lvl1..lvl4); only 4 is supported.", ints: []int64{4}},
 	"hierarchy.code_regex": {desc: "Custom code parser: the capture groups are the code segments, the last group (or one named text) is the text. " +
 		"The built-in parser already handles 1. / 1.1 / IV. / A.II / 2.1.a."},
-	"hierarchy.calc_totals":                       {desc: "Names of unnumbered calc totals, e.g. EBITDA.", text: true},
-	"hierarchy.grand_total":                       {desc: "Name of the grand total row, e.g. Jahresergebnis.", text: true},
-	"hierarchy.unnumbered":                        {desc: "Other unnumbered rows: calc_total (with a warning), skip / warn+skip, or error.", enum: unnumberedModes},
-	"hierarchy.skip_rows_regex":                   {desc: `Rows matching this regex (e.g. davon) are kept as record_type = thereof; "" switches it off.`},
+	"hierarchy.calc_totals":     {desc: "Names of unnumbered calc totals, e.g. EBITDA.", text: true},
+	"hierarchy.grand_total":     {desc: "Name of the grand total row, e.g. Jahresergebnis.", text: true},
+	"hierarchy.unnumbered":      {desc: "Other unnumbered rows: calc_total (with a warning), skip / warn+skip, or error.", enum: unnumberedModes},
+	"hierarchy.skip_rows_regex": {desc: `Rows matching this regex (e.g. davon) are kept as record_type = thereof; "" switches it off.`},
+	"hierarchy.ratio_rows_regex": {desc: `Unnumbered percentage rows (default (?i)^\s*in\s*%: "in %", "in % vom Umsatz") are kept as record_type = ratio ` +
+		`below the position above them, unit_factor 1, never summed; "" switches it off.`},
 	"hierarchy.section_totals":                    {desc: "Totals at the end of a section (footers)."},
 	"hierarchy.section_totals.position":           {desc: "auto / footer = recognise footer totals; header = never.", enum: footerPositions},
 	"hierarchy.section_totals.footer_regex":       {desc: `Footer label regex; a named group ref names the section. "" switches the text signal off.`},
@@ -139,7 +152,7 @@ var fields = map[string]field{
 	"hierarchy.section_totals.sort_order":         {desc: "sort_order of a section with footer: caption, or footer (the total below its children).", enum: sortOrders},
 	"hierarchy.section_totals.missing_values":     {desc: "Caption without values and a footer: null (with a warning) or sum_children (total_position = computed).", enum: missingValuesModes},
 	"hierarchy.calc_total_definitions": {desc: "Calc total → its components; decisive (calc_source = config). " +
-		`A component is a section code or calc-total name with sign, e.g. ["+1", "-4", "+EBITDA"].`},
+		`A component is a section code or calc-total name with sign, e.g. ["+1", "-4", "+EBITDA"]; [] = a calc total without definition (an input line).`},
 	"hierarchy.signs": {desc: "Position (code or name) → -1 for expenses shown positive but subtracted: flips the position and everything below it; " +
 		"the closest override wins (1 exempts a part)."},
 
@@ -179,7 +192,7 @@ var customSchemas = map[reflect.Type]func() *Schema{
 	},
 	reflect.TypeFor[Definitions](): func() *Schema {
 		return &Schema{Type: typeList{"object"}, AdditionalProperties: &Schema{
-			Description: "Components with sign, in order.", Type: typeList{"array"}, MinItems: 1,
+			Description: "Components with sign, in order; [] = no definition (an input line others build on).", Type: typeList{"array"},
 			Items: &Schema{Type: typeList{"string", "number"}, Pattern: `[^\s+\-−]`, hint: `%q is an empty component`},
 		}}
 	},
@@ -250,6 +263,9 @@ func structSchema(t reflect.Type, path string, used map[string]bool) (*Schema, e
 			p = path + "." + name
 		}
 		f, ok := fields[p]
+		if rest, nested := strings.CutPrefix(p, "statements[].hierarchy."); !ok && nested {
+			f, ok = fields["hierarchy."+rest] // a statement's hierarchy keys are the top-level ones
+		}
 		if !ok {
 			return nil, fmt.Errorf("config schema: no description for key %s", p)
 		}

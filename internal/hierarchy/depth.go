@@ -50,7 +50,7 @@ func (b *builder) special(name string) bool {
 	switch {
 	case b.opts.GrandTotal != "" && f == foldName(b.opts.GrandTotal), b.calcTotals[f]:
 		return true
-	case b.opts.Thereof != nil && b.opts.Thereof.MatchString(name):
+	case b.opts.Thereof != nil && b.opts.Thereof.MatchString(name), b.opts.Ratio != nil && b.opts.Ratio.MatchString(name):
 		return true
 	case b.opts.Footer.Position != "header" && (strings.HasPrefix(name, "*") || b.opts.Footer.Regex != nil && b.opts.Footer.Regex.MatchString(name)):
 		return true

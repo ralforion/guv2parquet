@@ -167,8 +167,12 @@ func printWritten(cmd *cobra.Command, out, csv string, recs []model.Record, file
 	if sheet != "" {
 		from += ", sheet " + sheet
 	}
-	fmt.Fprintf(cmd.OutOrStdout(), "wrote %s: %d records (%d value, %d calc_component, %d thereof) from %s\n",
-		out, len(recs), count[model.RecordValue], count[model.RecordCalcComponent], count[model.RecordThereof], from)
+	ratio := ""
+	if count[model.RecordRatio] > 0 {
+		ratio = fmt.Sprintf(", %d ratio", count[model.RecordRatio])
+	}
+	fmt.Fprintf(cmd.OutOrStdout(), "wrote %s: %d records (%d value, %d calc_component, %d thereof%s) from %s\n",
+		out, len(recs), count[model.RecordValue], count[model.RecordCalcComponent], count[model.RecordThereof], ratio, from)
 	if csv != "" {
 		fmt.Fprintf(cmd.OutOrStdout(), "wrote %s (CSV)\n", csv)
 	}

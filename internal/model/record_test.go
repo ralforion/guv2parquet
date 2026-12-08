@@ -74,12 +74,13 @@ func TestPointerHelpers(t *testing.T) {
 func TestSchema(t *testing.T) {
 	schema := parquet.SchemaOf(Record{})
 	want := []string{
+		"statement",
 		"lvl1", "lvl2", "lvl3", "lvl4", "lvl1_code", "lvl2_code", "lvl3_code", "lvl4_code",
 		"position_code", "position_name", "depth", "node_type", "is_leaf",
 		"grouping_lvl1", "grouping_lvl2", "grouping_lvl3", "grouping_lvl4", "grouping_id",
 		"sort_order", "total_position", "record_type", "calc_formula", "calc_source",
 		"comp_seq", "comp_type", "comp_code", "comp_sign",
-		"entity_code", "entity_name", "column_type", "value", "value_raw",
+		"entity_code", "entity_name", "column_type", "entity_groups", "value", "value_raw",
 		"unit_factor", "currency", "period", "scenario", "is_formula", "formula", "is_manual",
 		"source_file", "source_sheet", "source_cell", "load_ts",
 	}
