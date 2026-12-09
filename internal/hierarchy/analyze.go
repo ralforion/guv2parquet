@@ -51,8 +51,8 @@ func (t *Tree) analyzeFormulas(sh *excel.Sheet, l *layout.Layout) {
 	}
 	for _, n := range t.Nodes {
 		row := n.ValueRow()
-		if row == 0 {
-			continue
+		if row == 0 || n.Type == Ratio {
+			continue // a ratio row divides ("IF(x=0,0,y/x)"): never a sum, nothing to classify
 		}
 		for _, vc := range l.ValueCols {
 			if vc.Type != layout.Entity {

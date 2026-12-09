@@ -196,6 +196,18 @@ func TestAnalyzeFormulas(t *testing.T) {
 			},
 		},
 		{
+			// a percentage row divides: its formula is no sum and is not analysed
+			name: "ratio rows are not analysed",
+			grid: [][]any{head,
+				{"1.", "Umsatz", 100, 10, nil, nil},
+				{"2.", "Material", -40, -5, nil, nil},
+				{nil, "in %", fx{40, "IF(C2=0,0,-C3/C2*100)"}, fx{50, "IF(D2=0,0,-D3/D2*100)"}, nil, nil},
+				{"3.", "Rohergebnis", fx{60, "C2+C3"}, fx{5, "D2+D3"}, nil, nil},
+				{nil, "in % vom Umsatz", fx{60, "C5/C2*100"}, fx{50, "C2+C3"}, nil, nil},
+			},
+			want: "1|leaf| 2|leaf| in %|ratio| 3|calc_total|calc_total in % vom Umsatz|ratio|",
+		},
+		{
 			// only verified-empty cells of a SUM range may be skipped: an
 			// unlabelled amount would silently be missing from the definition
 			name: "SUM range over an unlabelled row holding an amount",
